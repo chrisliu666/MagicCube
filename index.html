@@ -17,10 +17,19 @@
 <body>
   <div id="canvas-container"></div>
 
+  <!-- 模式切换 -->
+  <div id="mode-bar">
+    <button id="btn-mode-free" class="mode-btn active">自由模式</button>
+    <button id="btn-mode-tutorial" class="mode-btn">层先法教学</button>
+  </div>
+
+  <!-- 教学侧栏（教学模式显示） -->
+  <aside id="tutorial-sidebar"></aside>
+
   <!-- 控制面板 -->
   <div id="controls">
     <div class="ctrl-section">
-      <div class="ctrl-label">面操作（也可按键盘 r/R l/L u/U d/D f/F b/B）</div>
+      <div class="ctrl-label">面操作（键盘：大写=顺时针 R，小写=逆时针 r）</div>
       <div class="face-buttons">
         <span class="face-group">
           <button class="face-btn R"  data-face="R" data-dir="1">R</button>
@@ -50,7 +59,7 @@
     </div>
 
     <div class="ctrl-section row">
-      <div class="ctrl-label">
+      <div class="ctrl-label" id="scramble-group">
         打乱步数：
         <input type="number" id="scramble-count" value="20" min="5" max="100" />
       </div>
@@ -64,5 +73,19 @@
   </div>
 
   <script type="module" src="src/main.js"></script>
+  <script>
+    // file:// 直接打开时 ES Module 会被 CORS 拦截，给出提示
+    if (location.protocol === 'file:') {
+      document.addEventListener('DOMContentLoaded', () => {
+        const el = document.getElementById('canvas-container');
+        el.innerHTML = '<div style="position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;font-family:system-ui,sans-serif;color:#333;background:#f5f0eb">' +
+          '<div style="font-size:20px;font-weight:600">无法直接双击打开 index.html</div>' +
+          '<div style="font-size:14px;color:#666">本项目使用 ES Module，必须通过 HTTP 服务器访问。在项目目录执行：</div>' +
+          '<code style="background:#222;color:#8f8;padding:10px 16px;border-radius:8px;font-size:15px">python -m http.server 8000</code>' +
+          '<div style="font-size:13px;color:#888">然后浏览器打开 <b>http://localhost:8000</b></div>' +
+          '</div>';
+      });
+    }
+  </script>
 </body>
 </html>

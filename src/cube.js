@@ -2,23 +2,54 @@
  * cube.js — 魔方核心模型
  *
  * 管理 27 个 Cubelet（小方块），提供面旋转、打乱、还原功能。
+ * 所有旋转动作经内部队列串行执行：动画不重叠、输入不丢失、历史记录与实际执行一一对应。
  * 每一层选择通过 layer 坐标 + 阈值判定，旋转完成后对坐标取整避免浮点漂移。
  */
 
 import * as THREE from 'three';
 
-/* ─── 颜色配置 ─── */
-const FACE_COLORS = {
-  right: 0xe53935,   // 亮红
-  left:  0xff7518,   // 亮橙
-  up:    0xffffff,   // 白
-  down:  0xffd700,   // 亮黄
-  front: 0x00c853,   // 亮绿
-  back:  0x1a73e8,   // 亮蓝
-  inner: 0x1a1a1a,   // 内部黑色
+/* ─── 颜色配置 ───
+ * free：国际标准贴纸色（白对黄、蓝对绿、橙对红），白顶。
+ * tutorial：教学白底黄顶（= free 做 x2 翻转，手性不变）。
+ */
+const INNER_COLOR = 0x1a1a1a;
+export const MASKED_COLOR = 0x3a3a3a;
+
+export const COLOR_SCHEMES = {
+  free: {
+    right: 0xc41e3a,   // 红
+    left:  0xff5800,   // 橙
+    up:    0xffffff,   // 白
+    down:  0xffd500,   // 黄
+    front: 0x009e60,   // 绿
+    back:  0x0051ba,   // 蓝
+    inner: INNER_COLOR,
+  },
+  tutorial: {
+    right: 0xc41e3a,   // 红
+    left:  0xff5800,   // 橙
+    up:    0xffd500,   // 黄（顶）
+    down:  0xffffff,   // 白（底）
+    front: 0x0051ba,   // 蓝
+    back:  0x009e60,   // 绿
+    inner: INNER_COLOR,
+  },
 };
 
-/* ─── 面定义 ─── */
+// 材质索引 → 贴纸键 / 对象空间法线（BoxGeometry 材质组顺序 [+x,-x,+y,-y,+z,-z]）
+export const STICKER_NORMALS = [
+  { key: 'right', n: [1, 0, 0] },
+  { key: 'left',  n: [-1, 0, 0] },
+  { key: 'up',    n: [0, 1, 0] },
+  { key: 'down',  n: [0, -1, 0] },
+  { key: 'front', n: [0, 0, 1] },
+  { key: 'back',  n: [0, 0, -1] },
+];
+
+/* ─── 面定义 ───
+ * sign = 外法线方向（沿 axis 的正负），layer 为该层坐标。
+ * dir = 1 表示从该面外侧看顺时针（标准魔方记法）。
+ */
 const FACE_DEFS = {
   R: { axis: 'x', layer:  1, sign:  1 },
   L: { axis: 'x', layer: -1, sign: -1 },
@@ -44,71 +75,80 @@ export class RubiksCube {
    * @param {object}      opts
    * @param {number}      [opts.cubieSize=0.95]  单个小方块尺寸
    * @param {number}      [opts.gap=0.05]        方块间缝隙
-   * @param {number}      [opts.animSpeedMs=150]  每次旋转动画时长
+   * @param {number}      [opts.animSpeedMs=120]  每次旋转动画时长
+   * @param {string}      [opts.colorScheme='free'] 初始配色 'free' | 'tutorial'
    */
   constructor(scene, opts = {}) {
     this.scene = scene;
     this.cubieSize = opts.cubieSize ?? 0.95;
     this.gap = opts.gap ?? 0.05;
-    this.animSpeedMs = opts.animSpeedMs ?? 150;
+    this.animSpeedMs = opts.animSpeedMs ?? 120;
+    this._colorScheme = opts.colorScheme ?? 'free';
+    this._maskFn = null;
+    this._interactionLocked = false;
 
     /** @type {THREE.Mesh[]} 所有小方块 mesh */
     this.cubelets = [];
-    /** @type {{ face: string, dir: number }[]} 操作历史 */
+    /** @type {{ face: string, direction: number }[]} 操作历史 */
     this.moveHistory = [];
-    /** @type {boolean} */
-    this.isAnimating = false;
-    /** 当前正在执行动画的 Promise（用于外部等待） */
-    this._animPromise = null;
+    /** @type {{ face: string, dir: number, duration: number, record: boolean, source: string, resolve: Function }[]} 待执行动作 */
+    this._queue = [];
+    /** 正在执行队列动作 */
+    this._processing = false;
+    /** 正在执行队列中的某一步（record 尚未落历史） */
+    this._current = null;
+    /** 正在拖拽转面 */
+    this._dragging = false;
+    this._dragRelease = null;
+    this._dragReleaseFn = null;
+    /** 跳过动画（Esc）：剩余动作瞬时完成 */
+    this._fastForward = false;
+    /** 每次动作完成后回调（用于 UI 刷新） */
+    this.onUpdate = null;
+    /** 旋转完成回调 onMoveComplete(face, dir, source)，source = 'user' | 'system' */
+    this.onMoveComplete = null;
 
     this._build();
+  }
+
+  /** 是否有任何动画/拖拽在进行 */
+  get isAnimating() {
+    return this._processing || this._dragging;
+  }
+
+  /** 当前配色方案名 */
+  get colorScheme() {
+    return this._colorScheme;
   }
 
   /* ─── 构建 ─── */
   _build() {
     const s = this.cubieSize;
-    const colors = FACE_COLORS;
+    const colors = COLOR_SCHEMES[this._colorScheme];
 
     for (let x = -1; x <= 1; x++) {
       for (let y = -1; y <= 1; y++) {
         for (let z = -1; z <= 1; z++) {
-          // 六个面的材质
-          const materials = [
+          const outer = [x === 1, x === -1, y === 1, y === -1, z === 1, z === -1];
+
+          // 六个面的材质（对象空间）
+          const materials = STICKER_NORMALS.map((face, i) =>
             new THREE.MeshStandardMaterial({
-              color: x === 1 ? colors.right : colors.inner,
-              roughness: 0.35,
-              metalness: 0.05,
+              color: outer[i] ? colors[face.key] : colors.inner,
+              roughness: 0.55,
+              metalness: 0,
             }),
-            new THREE.MeshStandardMaterial({
-              color: x === -1 ? colors.left : colors.inner,
-              roughness: 0.35,
-              metalness: 0.05,
-            }),
-            new THREE.MeshStandardMaterial({
-              color: y === 1 ? colors.up : colors.inner,
-              roughness: 0.35,
-              metalness: 0.05,
-            }),
-            new THREE.MeshStandardMaterial({
-              color: y === -1 ? colors.down : colors.inner,
-              roughness: 0.35,
-              metalness: 0.05,
-            }),
-            new THREE.MeshStandardMaterial({
-              color: z === 1 ? colors.front : colors.inner,
-              roughness: 0.35,
-              metalness: 0.05,
-            }),
-            new THREE.MeshStandardMaterial({
-              color: z === -1 ? colors.back : colors.inner,
-              roughness: 0.35,
-              metalness: 0.05,
-            }),
-          ];
+          );
 
           const geo = new THREE.BoxGeometry(s, s, s);
           const mesh = new THREE.Mesh(geo, materials);
           mesh.position.set(x, y, z);
+
+          // 教学扩展：初始位置 + 各贴纸身份（内部面为 null）
+          mesh.userData.initPos = { x, y, z };
+          mesh.userData.stickers = STICKER_NORMALS.map((face, i) =>
+            outer[i] ? face.key : null,
+          );
 
           // 黑色边框
           const edges = new THREE.EdgesGeometry(geo);
@@ -125,71 +165,182 @@ export class RubiksCube {
     }
   }
 
-  /* ─── 面旋转 ─── */
-  /**
-   * @param {string}  face  'R'|'L'|'U'|'D'|'F'|'B'
-   * @param {number}  dir   1 顺时针, -1 逆时针
-   */
-  async rotateFace(face, dir = 1) {
-    if (this.isAnimating) return;
-    this.isAnimating = true;
+  /* ─── 动作队列 ─── */
+  _enqueue(face, dir, record = true, duration = this.animSpeedMs, source = 'user') {
+    return new Promise(resolve => {
+      this._queue.push({ face, dir, duration, record, source, resolve });
+      this._processQueue();
+    });
+  }
 
+  async _processQueue() {
+    if (this._processing) return;
+    this._processing = true;
+    while (this._queue.length > 0) {
+      // 拖拽优先：等拖拽结束再执行队列
+      if (this._dragging && this._dragRelease) await this._dragRelease;
+      const item = this._queue.shift();
+      this._current = item;
+      await this._animateFace(item.face, item.dir, this._fastForward ? 0 : item.duration);
+      this._current = null;
+      if (item.record) this.moveHistory.push({ face: item.face, direction: item.dir });
+      this.onMoveComplete?.(item.face, item.dir, item.source);
+      item.resolve();
+      this.onUpdate?.();
+    }
+    this._fastForward = false;
+    this._processing = false;
+    this.onUpdate?.();
+  }
+
+  /* ─── 面旋转动画（仅由队列调用，串行保证不重叠） ─── */
+  /**
+   * @param {string}  face     'R'|'L'|'U'|'D'|'F'|'B'
+   * @param {number}  dir      1 顺时针, -1 逆时针（从外侧看）
+   * @param {number}  duration 动画时长 ms，<= 0 瞬时完成
+   */
+  _animateFace(face, dir = 1, duration = this.animSpeedMs) {
     const def = FACE_DEFS[face];
     if (!def) throw new Error(`Unknown face: ${face}`);
 
     const { axis, layer, sign } = def;
-    const angle = sign * dir * Math.PI / 2;
+    // 顺时针（从外侧看）= 绕外法线负向 = 绕 +axis 乘 -sign
+    const angle = -sign * dir * Math.PI / 2;
 
-    // 选出该层小方块
     const selected = this.cubelets.filter(
       c => Math.abs(c.position[axis] - layer) < 0.5,
     );
 
-    // 创建临时轴心
     const pivot = new THREE.Object3D();
     this.scene.add(pivot);
     selected.forEach(c => pivot.attach(c));
 
-    // 动画
-    const duration = this.animSpeedMs;
-    const start = performance.now();
+    const finish = () => {
+      pivot.rotation[axis] = angle;
+      pivot.updateMatrixWorld(true);
+      selected.forEach(c => {
+        this.scene.attach(c);
+        c.position.x = Math.round(c.position.x);
+        c.position.y = Math.round(c.position.y);
+        c.position.z = Math.round(c.position.z);
+      });
+      while (pivot.children.length > 0) {
+        pivot.remove(pivot.children[0]);
+      }
+      this.scene.remove(pivot);
+    };
 
-    await new Promise(resolve => {
+    if (duration <= 0) {
+      finish();
+      return Promise.resolve();
+    }
+
+    return new Promise(resolve => {
+      const start = performance.now();
       const tick = () => {
-        const elapsed = performance.now() - start;
-        const t = Math.min(elapsed / duration, 1);
-        const eased = easeInOutCubic(t);
-
-        pivot.rotation[axis] = angle * eased;
+        if (this._fastForward) {
+          finish();
+          resolve();
+          return;
+        }
+        const t = Math.min((performance.now() - start) / duration, 1);
+        pivot.rotation[axis] = angle * easeInOutCubic(t);
 
         if (t < 1) {
           requestAnimationFrame(tick);
         } else {
-          // 最终位置对齐
-          pivot.rotation[axis] = angle;
-          pivot.updateMatrixWorld(true);
-
-          // 拆回场景，取整坐标
-          selected.forEach(c => {
-            this.scene.attach(c);
-            c.position.x = Math.round(c.position.x);
-            c.position.y = Math.round(c.position.y);
-            c.position.z = Math.round(c.position.z);
-          });
-
-          // 清理 pivot
-          // detached 后会得到一个空 pivot，扔掉
-          while (pivot.children.length > 0) {
-            pivot.remove(pivot.children[0]);
-          }
-          this.scene.remove(pivot);
-
-          this.isAnimating = false;
+          finish();
           resolve();
         }
       };
       tick();
     });
+  }
+
+  /* ─── 公开：排队旋转 + 记录历史 ─── */
+  /**
+   * @param {string} face
+   * @param {number} dir 1 顺时针, -1 逆时针（从外侧看）
+   * @param {object} [opts]
+   * @param {'user'|'system'} [opts.source='user'] 来源（教学引擎用 'system'）
+   * @param {boolean} [opts.record=true] 是否记入历史
+   * @param {number}  [opts.duration] 动画时长覆盖
+   * @returns {Promise<void>} 该步动画完成时 resolve
+   */
+  doMove(face, dir = 1, opts = {}) {
+    const source = opts.source ?? 'user';
+    if (this._interactionLocked && source === 'user') return Promise.resolve();
+    return this._enqueue(
+      face,
+      dir,
+      opts.record ?? true,
+      opts.duration ?? this.animSpeedMs,
+      source,
+    );
+  }
+
+  /** 跳过剩余动画：进行中的动作立即结束，队列瞬时执行 */
+  skip() {
+    if (this.isAnimating) this._fastForward = true;
+  }
+
+  /* ─── 教学扩展 ─── */
+
+  /** 锁定用户输入（拖拽转面 / 面按钮 / 键盘）；source='system' 不受影响。OrbitControls 不在此层 */
+  setInteractionLocked(locked) {
+    this._interactionLocked = !!locked;
+  }
+
+  /** 切换配色方案（保留当前状态，按新方案重着色） */
+  setColorScheme(name) {
+    if (!COLOR_SCHEMES[name]) throw new Error(`Unknown color scheme: ${name}`);
+    this._colorScheme = name;
+    this.setStickerMask(this._maskFn);
+  }
+
+  /**
+   * 贴纸聚焦遮罩。fn(initPos, stickerKey) 返回 true 显示原色，false 显示低饱和深灰。
+   * stickerKey ∈ 'right'|'left'|'up'|'down'|'front'|'back'，仅外部贴纸会被调用。
+   * @param {Function|null} fn 传 null 恢复全彩
+   */
+  setStickerMask(fn) {
+    this._maskFn = fn ?? null;
+    const colors = COLOR_SCHEMES[this._colorScheme];
+    for (const c of this.cubelets) {
+      const stickers = c.userData.stickers;
+      c.material.forEach((mat, i) => {
+        const key = stickers[i];
+        if (!key) return; // 内部黑色缝隙保持不变
+        const show = !this._maskFn || this._maskFn(c.userData.initPos, key);
+        mat.color.set(show ? colors[key] : MASKED_COLOR);
+      });
+    }
+  }
+
+  /**
+   * 瞬时建题：安全中止当前动作队列后重建魔方，再瞬间执行一串动作（不记历史、无闪烁动画）。
+   * @param {{face: string, dir: number}[]} moves
+   */
+  async applyMovesInstant(moves) {
+    await this._quiesce();
+    this.moveHistory = [];
+    this._maskFn = null;
+    this._rebuild();
+    for (const m of moves) {
+      this._animateFace(m.face, m.dir, 0);
+      this.onMoveComplete?.(m.face, m.dir, 'system');
+    }
+  }
+
+  /** 等待进行中的动画/拖拽收尾，并丢弃排队中未执行的动作（逐个 resolve 防悬挂） */
+  async _quiesce() {
+    this._queue.forEach(it => it.resolve());
+    this._queue = [];
+    this._fastForward = true;
+    while (this._processing || this._dragging) {
+      await new Promise(r => setTimeout(r, 16));
+    }
+    this._fastForward = false;
   }
 
   /* ─── 辅助：选中某一面的所有小方块 ─── */
@@ -216,7 +367,6 @@ export class RubiksCube {
       c.position.z = Math.round(c.position.z);
     });
     this.scene.remove(pivot);
-    this.isAnimating = false;
   }
 
   /* ─── 获取面定义（供外界拖拽计算角度用） ─── */
@@ -229,11 +379,12 @@ export class RubiksCube {
    * 在面上按下时调用，创建 pivot 并将该层小方块挂上去。
    * @param {string}  face     'R'|'L'|'U'|'D'|'F'|'B'
    * @param {THREE.Object3D} [overlay]  如果传入，会 attach 到 pivot 上一同旋转
-   * @returns {object|null} drag 句柄，返回 null 表示无法开始（动画中）
+   * @returns {object|null} drag 句柄，返回 null 表示无法开始（动画中或输入锁定）
    */
   startDrag(face, overlay) {
-    if (this.isAnimating) return null;
-    this.isAnimating = true;
+    if (this.isAnimating || this._interactionLocked) return null;
+    this._dragging = true;
+    this._dragRelease = new Promise(r => { this._dragReleaseFn = r; });
 
     const cubies = this._selectCubiesForFace(face);
     const pivot = this._createPivot(cubies);
@@ -254,32 +405,33 @@ export class RubiksCube {
   /**
    * 鼠标拖动过程中持续调用，让该面跟随鼠标旋转。
    * @param {object} drag      startDrag 返回的句柄
-   * @param {number} angleRad  累计旋转弧度（正值为面上顺时针方向）
+   * @param {number} angleRad  累计旋转弧度（绕 axis 正方向的右手系角度，与光标绕面中心的角向一致）
    */
   updateDrag(drag, angleRad) {
-    drag.pivot.rotation[drag.axis] = drag.sign * angleRad;
+    drag.pivot.rotation[drag.axis] = angleRad;
   }
 
-  /* ─── 拖拽：结束（吸附到最近 90° + 记录历史） ─── */
+  /* ─── 拖拽：结束（吸附到 ±90° + 记录历史） ─── */
   /**
    * 鼠标松开时调用，吸附到最近的 90° 位置并拆回场景。
+   * 拖拽不足 30° 回弹取消；单次手势最多转 90°，保证历史与视觉一致。
    * @param {object}  drag     startDrag 返回的句柄
    * @param {THREE.Object3D} [overlay]  高亮蒙版，在清理 pivot 前拆回场景
    * @returns {{ snappedDir: number }}  旋转方向：1 顺 / -1 逆 / 0 取消
    */
   async endDrag(drag, overlay) {
     const currentAngle = drag.pivot.rotation[drag.axis];
-    const faceAngle = currentAngle / drag.sign;   // 去掉符号得到「面空间」角度
+    // 转到记法角度空间：dir = +1（顺时针）对应 -sign * axisAngle
+    const moveAngle = -drag.sign * currentAngle;
 
-    // 吸附到最近的 90°
-    let snapped = Math.round(faceAngle / (Math.PI / 2)) * (Math.PI / 2);
-
-    // 如果不足 30° 则回弹取消
-    if (Math.abs(snapped) < Math.PI / 6) {
+    let snapped;
+    if (Math.abs(moveAngle) < Math.PI / 6) {
       snapped = 0;
+    } else {
+      snapped = moveAngle > 0 ? Math.PI / 2 : -Math.PI / 2;
     }
 
-    const targetAngle = drag.sign * snapped;
+    const targetAngle = -drag.sign * snapped;
 
     // 短动画平滑吸附 / 回弹
     const startAngle = currentAngle;
@@ -311,47 +463,67 @@ export class RubiksCube {
     if (snapped !== 0) {
       const dir = snapped > 0 ? 1 : -1;
       this.moveHistory.push({ face: drag.face, direction: dir });
+      this.onMoveComplete?.(drag.face, dir, 'user');
+      this._releaseDrag();
+      this.onUpdate?.();
       return { snappedDir: dir };
     }
+    this._releaseDrag();
+    this.onUpdate?.();
     return { snappedDir: 0 };
   }
 
-  /* ─── 便捷方法：一次旋转+记录 ─── */
-  async doMove(face, dir = 1) {
-    await this.rotateFace(face, dir);
-    this.moveHistory.push({ face, direction: dir });
+  _releaseDrag() {
+    this._dragging = false;
+    this._dragReleaseFn?.();
+    this._dragReleaseFn = null;
+    this._dragRelease = null;
   }
 
   /* ─── 打乱 ─── */
   /**
    * @param {number} moves  随机步数
+   * @returns {Promise<void[]>} 全部动作完成
    */
-  async scramble(moves = 20) {
-    if (this.isAnimating) return;
-
+  scramble(moves = 20) {
     let last = '';
+    const seq = [];
     for (let i = 0; i < moves; i++) {
       let face;
       do {
         face = FACE_NAMES[Math.floor(Math.random() * FACE_NAMES.length)];
       } while (face === last);
       last = face;
-
-      const dir = Math.random() < 0.5 ? 1 : -1;
-      await this.doMove(face, dir);
+      seq.push({ face, dir: Math.random() < 0.5 ? 1 : -1 });
     }
+    // 一次性入队（同步块），保证与其它输入的先后关系稳定；打乱动画提速
+    const fast = Math.min(this.animSpeedMs, 70);
+    return Promise.all(seq.map(m => this._enqueue(m.face, m.dir, true, fast, 'system')));
   }
 
-  /* ─── 还原（反转历史） ─── */
-  async solve() {
-    if (this.isAnimating || this.moveHistory.length === 0) return;
-    const reversed = [...this.moveHistory].reverse();
+  /* ─── 还原（反转历史，含尚未执行的排队动作） ─── */
+  solve() {
+    if (this._dragging) return Promise.resolve();
 
-    for (const m of reversed) {
-      await this.rotateFace(m.face, -m.direction);
+    const all = [...this.moveHistory];
+    if (this._current?.record) {
+      all.push({ face: this._current.face, direction: this._current.dir });
+      this._current.record = false;
     }
+    for (const it of this._queue) {
+      if (it.record) {
+        all.push({ face: it.face, direction: it.dir });
+        it.record = false;
+      }
+    }
+    if (all.length === 0) return Promise.resolve();
 
     this.moveHistory = [];
+    const reversed = all.reverse();
+    const fast = Math.min(this.animSpeedMs, 70);
+    return Promise.all(
+      reversed.map(m => this._enqueue(m.face, -m.direction, false, fast, 'system')),
+    );
   }
 
   /* ─── 获取当前打乱步数 ─── */
@@ -360,17 +532,32 @@ export class RubiksCube {
   }
 
   /* ─── 重置到初始状态 ─── */
-  reset() {
+  /**
+   * @param {object} [opts]
+   * @param {string} [opts.colorScheme] 重置时切换配色方案
+   */
+  reset(opts = {}) {
     if (this.isAnimating) return;
-    // 直接重建 cube
+    if (opts.colorScheme) this._colorScheme = opts.colorScheme;
+    this._queue.forEach(it => it.resolve());
+    this._queue = [];
+    this._fastForward = false;
+    this.moveHistory = [];
+    this._maskFn = null;
+    this._rebuild();
+  }
+
+  /* ─── 重建全部小方块（dispose + build） ─── */
+  _rebuild() {
     this.cubelets.forEach(c => {
       this.scene.remove(c);
-      c.geometry.dispose();
-      if (Array.isArray(c.material)) c.material.forEach(m => m.dispose());
-      else c.material.dispose();
+      c.traverse(obj => {
+        obj.geometry?.dispose();
+        if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose());
+        else obj.material?.dispose();
+      });
     });
     this.cubelets = [];
-    this.moveHistory = [];
     this._build();
   }
 }

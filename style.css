@@ -87,34 +87,38 @@ html, body {
 }
 
 .face-btn:hover {
-  background: rgba(255, 255, 255, 0.14);
-  border-color: rgba(255, 255, 255, 0.25);
-  color: #fff;
+  border-color: rgba(255, 255, 255, 0.3);
+  filter: brightness(1.15);
 }
 
 .face-btn:active {
   transform: scale(0.95);
 }
 
-/* 每个面图标颜色 */
-.face-btn.R, .face-btn.R\'\,
+/* 每个面按钮配色（国际标准贴纸色） */
 .face-btn[data-face="R"] {
-  color: #c41e3a;
+  background: #c41e3a;
+  color: #fff;
 }
-.face-btn.L, .face-btn[data-face="L"] {
-  color: #ff5800;
+.face-btn[data-face="L"] {
+  background: #ff5800;
+  color: #fff;
 }
-.face-btn.U, .face-btn[data-face="U"] {
-  color: #ddd;
+.face-btn[data-face="U"] {
+  background: #ffffff;
+  color: #333;
 }
-.face-btn.D, .face-btn[data-face="D"] {
-  color: #ffd500;
+.face-btn[data-face="D"] {
+  background: #ffd500;
+  color: #333;
 }
-.face-btn.F, .face-btn[data-face="F"] {
-  color: #009e60;
+.face-btn[data-face="F"] {
+  background: #009e60;
+  color: #fff;
 }
-.face-btn.B, .face-btn[data-face="B"] {
-  color: #0051ba;
+.face-btn[data-face="B"] {
+  background: #0051ba;
+  color: #fff;
 }
 
 /* ─── 动作按钮 ─── */
@@ -223,5 +227,343 @@ html, body {
 
   .info {
     font-size: 11px;
+  }
+}
+
+
+/* ─── 模式切换栏 ─── */
+#mode-bar {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: rgba(15, 15, 30, 0.82);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+}
+
+.mode-btn {
+  padding: 6px 16px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #aaa;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.mode-btn:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.mode-btn.active {
+  background: #e67e22;
+  color: #fff;
+}
+
+/* ─── 教学模式布局 ─── */
+#tutorial-sidebar {
+  display: none;
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 350px;
+  z-index: 20;
+  overflow-y: auto;
+  padding: 60px 16px 16px;
+  background: rgba(15, 15, 30, 0.92);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  color: #ddd;
+  display: none;
+  flex-direction: column;
+  gap: 12px;
+}
+
+body[data-mode="tutorial"] #tutorial-sidebar {
+  display: flex;
+}
+
+body[data-mode="tutorial"] #canvas-container {
+  right: 350px;
+}
+
+body[data-mode="tutorial"] #scramble-group,
+body[data-mode="tutorial"] #btn-scramble,
+body[data-mode="tutorial"] #btn-solve,
+body[data-mode="tutorial"] #btn-reset {
+  display: none;
+}
+
+/* ─── 教学侧栏内容 ─── */
+.tut-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.tut-stages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tut-stage,
+.tut-lesson {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #bbb;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.tut-stage:hover,
+.tut-lesson:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+
+.tut-stage.active,
+.tut-lesson.active {
+  background: #e67e22;
+  border-color: #e67e22;
+  color: #fff;
+}
+
+.tut-lessons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tut-stage .dot,
+.tut-lesson .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.tut-stage .dot.done,
+.tut-lesson .dot.done {
+  background: #2ecc71;
+}
+
+.tut-goal {
+  font-size: 13px;
+  line-height: 1.6;
+  color: #eee;
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.tut-hint {
+  font-size: 12px;
+  line-height: 1.7;
+  color: #9ab;
+}
+
+.tut-mask {
+  display: flex;
+  gap: 8px;
+}
+
+.tut-btn {
+  flex: 1;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.07);
+  color: #ccc;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, opacity 0.15s, border-color 0.15s;
+  white-space: nowrap;
+}
+
+.tut-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+
+.tut-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.tut-btn.active {
+  background: #2980b9;
+  border-color: #2980b9;
+  color: #fff;
+}
+
+.tut-btn.primary {
+  background: #27ae60;
+  border-color: #27ae60;
+  color: #fff;
+}
+
+.tut-btn.warn {
+  border-color: #e67e22;
+  color: #f5a25b;
+}
+
+.tut-steps-title {
+  font-size: 12px;
+  color: #888;
+  margin-bottom: 6px;
+}
+
+.tut-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tut-step {
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 700;
+  font-family: 'Consolas', 'Menlo', monospace;
+  background: rgba(255, 255, 255, 0.07);
+  color: #999;
+  border: 1px solid transparent;
+}
+
+.tut-step.done {
+  background: rgba(46, 204, 113, 0.22);
+  color: #7ee2a8;
+}
+
+.tut-step.current {
+  background: #e67e22;
+  color: #fff;
+  border-color: #f5a25b;
+  transform: scale(1.12);
+}
+
+.tut-step.half {
+  background: rgba(230, 126, 34, 0.35);
+  color: #ffd9b3;
+  border-color: #e67e22;
+  transform: scale(1.08);
+}
+
+.tut-steps-free {
+  font-size: 12.5px;
+  color: #9ab;
+  padding: 8px 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 7px;
+}
+
+.tut-keyhint {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #8ec3ff;
+  min-height: 34px;
+  padding: 8px 10px;
+  background: rgba(52, 120, 246, 0.12);
+  border-radius: 8px;
+  border: 1px solid rgba(52, 120, 246, 0.25);
+}
+
+.tut-message {
+  font-size: 12.5px;
+  line-height: 1.5;
+  min-height: 18px;
+  padding: 0 2px;
+}
+
+.tut-message.error {
+  color: #ff7b72;
+  font-weight: 600;
+}
+
+.tut-message.info {
+  color: #e6b95c;
+}
+
+.tut-message.win {
+  color: #7ee2a8;
+  font-weight: 600;
+}
+
+.tut-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.tut-win {
+  padding: 14px;
+  border-radius: 10px;
+  background: rgba(46, 204, 113, 0.16);
+  border: 1px solid rgba(46, 204, 113, 0.45);
+}
+
+.tut-win-text {
+  font-size: 15px;
+  font-weight: 700;
+  color: #7ee2a8;
+  margin-bottom: 10px;
+}
+
+.tut-win-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* ─── 教学侧栏窄屏折叠 ─── */
+@media (max-width: 900px) {
+  body[data-mode="tutorial"] #tutorial-sidebar {
+    top: auto;
+    left: 0;
+    width: 100%;
+    max-height: 46vh;
+    border-left: none;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    padding: 12px 12px 12px;
+  }
+
+  body[data-mode="tutorial"] #canvas-container {
+    right: 0;
+    bottom: 46vh;
+  }
+
+  body[data-mode="tutorial"] #controls {
+    bottom: 46vh;
+  }
+}
+
+body[data-mode="tutorial"] #controls {
+  right: 350px;
+}
+
+@media (max-width: 900px) {
+  body[data-mode="tutorial"] #controls {
+    right: 0;
   }
 }

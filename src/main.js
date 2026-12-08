@@ -7,6 +7,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RubiksCube } from './cube.js';
+import { TutorialEngine } from './tutorial/engine.js';
+import { createTutorialUI } from './tutorial/ui.js';
 
 /* ─── DOM refs ─── */
 const container = document.getElementById('canvas-container');
@@ -36,8 +38,6 @@ camera.lookAt(0, 0, 0);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(container.clientWidth, container.clientHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 // 标准 sRGB 输出，颜色保持鲜艳
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 container.appendChild(renderer.domElement);
@@ -52,28 +52,28 @@ controls.target.set(0, 0, 0);
 controls.update();
 
 /* ─── 灯光 ─── */
-// 环境光（中性白，不偏蓝）
-const ambient = new THREE.AmbientLight(0x888888, 0.7);
+// 环境光打底 + 六向补光，保证每个面渲染值接近贴纸真实色值（three.js 物理光照有 1/π 衰减）
+const ambient = new THREE.AmbientLight(0xffffff, 2.4);
 scene.add(ambient);
 
 // 主光
-const mainLight = new THREE.DirectionalLight(0xffffff, 2.5);
+const mainLight = new THREE.DirectionalLight(0xffffff, 1.7);
 mainLight.position.set(5, 8, 6);
-mainLight.castShadow = true;
 scene.add(mainLight);
 
 // 补光（中性白）
-const fillLight = new THREE.DirectionalLight(0xffffff, 0.7);
+const fillLight = new THREE.DirectionalLight(0xffffff, 1.2);
 fillLight.position.set(-4, 1, -3);
 scene.add(fillLight);
 
-// 底光
-const bottomLight = new THREE.DirectionalLight(0xffffff, 0.4);
+// 底光（照亮黄面 D）
+const bottomLight = new THREE.DirectionalLight(0xffffff, 1.0);
 bottomLight.position.set(0, -5, 0);
 scene.add(bottomLight);
 
 /* ─── 魔方 ─── */
-const cube = new RubiksCube(scene, { animSpeedMs: 150 });
+const cube = new RubiksCube(scene, { animSpeedMs: 120 });
+cube.onUpdate = updateUI;
 updateUI();
 
 /* ─── 窗口调整 ─── */
@@ -102,39 +102,101 @@ function updateUI() {
   statusEl.className = isAnimating ? 'status-animating' : 'status-ready';
 }
 
-// 定期刷新 UI（动画期间）
-setInterval(updateUI, 100);
+/* ─── 回正视角 ─── */
+function resetView() {
+  const start = camera.position.clone();
+  const end = new THREE.Vector3(4.2, 3.0, 4.8);
+  const t0 = performance.now();
+  const dur = 500;
+  (function tick() {
+    const t = Math.min((performance.now() - t0) / dur, 1);
+    const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+    camera.position.lerpVectors(start, end, e);
+    controls.target.set(0, 0, 0);
+    if (t < 1) requestAnimationFrame(tick);
+  })();
+}
 
-/* ─── 按键绑定 ─── */
+/* ─── 教学模式 ─── */
+const engine = new TutorialEngine(cube);
+createTutorialUI({
+  engine,
+  root: document.getElementById('tutorial-sidebar'),
+  onResetView: resetView,
+});
+
+let mode = 'free'; // 'free' | 'tutorial'
+document.body.dataset.mode = mode;
+
+async function setMode(next) {
+  if (next === mode) return;
+  mode = next;
+  document.body.dataset.mode = mode;
+  document.getElementById('btn-mode-free').classList.toggle('active', mode === 'free');
+  document.getElementById('btn-mode-tutorial').classList.toggle('active', mode === 'tutorial');
+
+  if (mode === 'tutorial') {
+    engine.setActive(true);
+    cube.setColorScheme('tutorial');
+    await engine.loadLesson();
+  } else {
+    engine.stopDemo();
+    engine.setActive(false);
+    cube.setInteractionLocked(false);
+    cube.setColorScheme('free');
+    await cube.applyMovesInstant([]); // 强制重建到复原态
+    cube.setStickerMask(null);
+    resetView();
+  }
+  onResize();
+  updateUI();
+}
+
+document.getElementById('btn-mode-free').addEventListener('click', () => setMode('free'));
+document.getElementById('btn-mode-tutorial').addEventListener('click', () => setMode('tutorial'));
+
+// 控制台自检/调试入口
+window.__magiccube = { cube, engine };
+
+/* ─── 按键绑定：大写 = 记法顺时针（同名按钮），小写 = 逆时针 ─── */
 const FACE_KEYS = {
-  'r': { face: 'R', dir:  1 },
-  'R': { face: 'R', dir: -1 },
-  'l': { face: 'L', dir:  1 },
-  'L': { face: 'L', dir: -1 },
-  'u': { face: 'U', dir:  1 },
-  'U': { face: 'U', dir: -1 },
-  'd': { face: 'D', dir:  1 },
-  'D': { face: 'D', dir: -1 },
-  'f': { face: 'F', dir:  1 },
-  'F': { face: 'F', dir: -1 },
-  'b': { face: 'B', dir:  1 },
-  'B': { face: 'B', dir: -1 },
+  'r': { face: 'R', dir: -1 },
+  'R': { face: 'R', dir:  1 },
+  'l': { face: 'L', dir: -1 },
+  'L': { face: 'L', dir:  1 },
+  'u': { face: 'U', dir: -1 },
+  'U': { face: 'U', dir:  1 },
+  'd': { face: 'D', dir: -1 },
+  'D': { face: 'D', dir:  1 },
+  'f': { face: 'F', dir: -1 },
+  'F': { face: 'F', dir:  1 },
+  'b': { face: 'B', dir: -1 },
+  'B': { face: 'B', dir:  1 },
 };
 
 document.addEventListener('keydown', async (e) => {
+  if (e.isComposing || e.key === 'Process') return;
+  if (e.target instanceof HTMLInputElement) return;
+
   const binding = FACE_KEYS[e.key];
   if (binding) {
     e.preventDefault();
     await cube.doMove(binding.face, binding.dir);
     updateUI();
+    return;
   }
-  if (e.key === 's' && !e.ctrlKey && !e.metaKey) {
+  if (e.key === 's' && !e.ctrlKey && !e.metaKey && mode === 'free') {
     e.preventDefault();
     await onScramble();
+    return;
   }
-  if (e.key === 'z' && !e.ctrlKey && !e.metaKey) {
+  if (e.key === 'z' && !e.ctrlKey && !e.metaKey && mode === 'free') {
     e.preventDefault();
     await onSolve();
+    return;
+  }
+  if (e.key === 'Escape') {
+    cube.skip();
   }
 });
 
@@ -214,7 +276,7 @@ function _hideOverlay() {
 const _rc = new THREE.Raycaster();
 const _pt = new THREE.Vector2();
 
-/** @type {{ drag: object, plane: THREE.Plane, axis: string, initAngle: number }|null} */
+/** @type {{ drag: object, plane: THREE.Plane, axis: string, prevAngle: number, accumAngle: number }|null} */
 let _dragState = null;
 
 function _ndc(event) {
@@ -230,7 +292,7 @@ function _faceFromNormal(normal) {
   return normal.z > 0 ? 'F' : 'B';
 }
 
-/** 将鼠标射线与平面（过原点垂直于法线）相交，返回 3D 交点 */
+/** 将鼠标射线与给定平面相交，返回 3D 交点 */
 function _rayPlaneHit(event, plane) {
   _ndc(event);
   _rc.setFromCamera(_pt, camera);
@@ -241,11 +303,11 @@ function _rayPlaneHit(event, plane) {
   return _rc.ray.origin.clone().add(_rc.ray.direction.clone().multiplyScalar(t));
 }
 
-/** 在面的 2D 平面坐标系中计算点的角度（弧度） */
+/** 在面的 2D 平面坐标系中计算点的角度（弧度，绕 axis 正方向右手系） */
 function _angleInFace(axis, point) {
   switch (axis) {
     case 'x': return Math.atan2(point.z, point.y);
-    case 'y': return Math.atan2(point.z, point.x);
+    case 'y': return Math.atan2(-point.z, point.x);
     case 'z': return Math.atan2(point.y, point.x);
     default:  return 0;
   }
@@ -268,24 +330,18 @@ renderer.domElement.addEventListener('pointerdown', (event) => {
   normal.z = Math.round(normal.z);
   const face = _faceFromNormal(normal);
 
-  // 开始拖拽（传入蒙版，使其旋转跟随）
+  // 先把高亮蒙版定位到当前面，再开始拖拽（蒙版随面旋转）
+  _showOverlay(face, 0.4);
   const drag = cube.startDrag(face, _overlay);
   if (!drag) return;
 
-  // 垂直于面法线的平面（过原点）
-  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, new THREE.Vector3(0, 0, 0));
-
-  // 初始角度（鼠标按下时的角度）
-  const start3d = _rayPlaneHit(event, plane) ?? (() => {
-    const p = new THREE.Vector3();
-    plane.projectPoint(hit.point, p);
-    return p;
-  })();
+  // 过抓取点、垂直于面法线的平面（包含旋转轴，角度增益 1:1 跟手）
+  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, hit.point);
 
   const axis = RubiksCube.getFaceDef(face).axis;
-  const initAngle = _angleInFace(axis, start3d);
+  const initAngle = _angleInFace(axis, hit.point);
 
-  _dragState = { drag, plane, axis, initAngle };
+  _dragState = { drag, plane, axis, prevAngle: initAngle, accumAngle: 0 };
   controls.enabled = false;
   renderer.domElement.style.cursor = 'grabbing';
 });
@@ -297,11 +353,13 @@ renderer.domElement.addEventListener('pointermove', (event) => {
     const cur3d = _rayPlaneHit(event, _dragState.plane);
     if (cur3d) {
       const curAngle = _angleInFace(_dragState.axis, cur3d);
-      let delta = curAngle - _dragState.initAngle;
-      // 归一化到 [-π, π]
-      while (delta > Math.PI)  delta -= 2 * Math.PI;
-      while (delta < -Math.PI) delta += 2 * Math.PI;
-      cube.updateDrag(_dragState.drag, delta);
+      // 逐帧取最短角差并累加，支持超过 180° 的连续拖拽
+      let d = curAngle - _dragState.prevAngle;
+      while (d > Math.PI)  d -= 2 * Math.PI;
+      while (d < -Math.PI) d += 2 * Math.PI;
+      _dragState.accumAngle += d;
+      _dragState.prevAngle = curAngle;
+      cube.updateDrag(_dragState.drag, _dragState.accumAngle);
     }
     renderer.domElement.style.cursor = 'grabbing';
     return;

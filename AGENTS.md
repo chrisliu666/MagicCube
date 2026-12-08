@@ -15,13 +15,18 @@ MagicCube 是一个基于 Three.js 的 3D 魔方模拟器，纯前端运行。�
 
 ```
 magiccube/
-├── index.html          # 入口页面
+├── index.html          # 入口页面（模式切换栏 + 教学侧栏容器）
 ├── style.css           # 样式
 ├── AGENTS.md           # AI agent 项目开发指南（本文件）
 ├── README.md           # 用户文档
 └── src/
-    ├── cube.js          # 魔方核心模型
-    └── main.js          # 应用入口 / 场景 / UI 绑定
+    ├── cube.js          # 魔方核心模型（队列 / 配色方案 / 遮罩 / 建题）
+    ├── main.js          # 应用入口 / 场景 / 模式切换 / UI 绑定
+    └── tutorial/
+        ├── lessons.js   # 七阶段 14 关课程与公式配置
+        ├── engine.js    # 教学状态机（步进校验 / 撤销 / 演示）
+        ├── ui.js        # 教学侧栏 UI
+        └── verify.js    # 公式自检脚本
 ```
 
 ## 核心架构
@@ -32,23 +37,29 @@ magiccube/
 
 | 方法 | 功能 |
 |---|---|
-| `constructor(scene, opts)` | 构建 27 个小方块（3×3×3） |
-| `rotateFace(face, dir)` | 旋转一个面（异步动画） |
-| `doMove(face, dir)` | 旋转 + 记录历史 |
-| `scramble(moves)` | 随机打乱 N 步 |
+| `constructor(scene, opts)` | 构建 27 个小方块（3×3×3）；`opts.colorScheme` 初始配色 |
+| `doMove(face, dir, opts)` | 排队旋转 + 记录历史；`opts`: `{ source, record, duration }` |
+| `scramble(moves)` | 随机打乱 N 步（快速动画） |
 | `solve()` | 逆序还原 |
-| `reset()` | 重置到初始状态 |
+| `skip()` | 跳过剩余动画，瞬时完成 |
+| `reset(opts)` | 重置到初始状态；`opts.colorScheme` 切换配色 |
+| `setColorScheme(name)` | 切换配色 `free`（白顶）/ `tutorial`（白底黄顶），保留当前状态 |
+| `setStickerMask(fn\|null)` | 贴纸聚焦遮罩：`fn(initPos, stickerKey)` 返回 false 的贴纸置深灰 |
+| `applyMovesInstant(moves)` | 瞬时建题：安全清队列 → 重建 → 瞬间执行（不记历史） |
+| `setInteractionLocked(locked)` | 锁定用户输入（拖拽/按钮/键盘）；`source:'system'` 不受影响 |
+| `onMoveComplete(face, dir, source)` | 旋转完成回调（`source`: `'user'`/`'system'`，含拖拽） |
+| `startDrag / updateDrag / endDrag` | 鼠标拖拽转面 API |
 
 **面命名约定：** R / L / U / D / F / B（标准魔方记法）
 
-**旋向：** `dir = 1` 顺时针，`dir = -1` 逆时针。顺时针定义：从该面外侧向中心看。
+**旋向：** `dir = 1` 顺时针，`dir = -1` 逆时针。顺时针定义：从该面外侧向中心看（标准魔方记法）。键盘大写键 = 顺时针（与同名按钮一致），小写键 = 逆时针。
 
 **坐标系统：**
 - Y 轴朝上，白色面朝上 (U)
 - X 轴朝右，红色面朝右 (R)
 - Z 轴朝前，绿色面朝前 (F)
 
-**动画机制：** 创建一个临时 Object3D 作为 pivot，将目标层的小方块 attach 到 pivot，通过 `requestAnimationFrame` 缓动旋转，完成后用 `scene.attach()` 拆回场景并取整坐标。
+**动画机制：** 所有旋转动作经内部队列串行执行（输入不丢失、历史与实际执行一一对应）。每步创建临时 Object3D 作为 pivot，将目标层小方块 attach 到 pivot，`requestAnimationFrame` 缓动旋转，完成后 `scene.attach()` 拆回场景并取整坐标。
 
 ### `src/main.js` — 应用入口
 
@@ -59,12 +70,30 @@ magiccube/
 4. 创建 `RubiksCube` 实例
 5. 绑定 UI 按钮事件和键盘快捷键
 6. 主渲染循环
+7. 模式切换（自由 / 层先法教学）与回正视角
 
 **灯光布局：**
-- 环境光 `0x444466` 强度 0.6
-- 主方向光 (5, 8, 6) 强度 2.5
-- 补光 (-4, 1, -3) 强度 0.8
-- 底光 (0, -5, 0) 强度 0.4
+- 环境光 `0xffffff` 强度 2.4（打底，补偿 three.js 物理光照 1/π 衰减，保证贴面色接近标准色值）
+- 主方向光 (5, 8, 6) 强度 1.7
+- 补光 (-4, 1, -3) 强度 1.2
+- 底光 (0, -5, 0) 强度 1.0（照亮黄面 D）
+
+### `src/tutorial/` — 层先法教学模式
+
+解耦的教学模块，只依赖 `RubiksCube` 公开接口：
+
+- **`lessons.js`** — 纯数据：7 阶段 14 关的 `setupMoves`/`guideMoves`（Singmaster 字符串）、口诀、遮罩谓词（`MASKS`：cross / firstLayer / firstTwoLayers / topYellow / full）。约定：引导关 `guideMoves` 为 `setupMoves` 的逆序逆向（setup+guide = 恒等，改公式后必须跑 verify）。
+- **`engine.js`** — `TutorialEngine` 状态机：公式解析（`R2` 单胶囊 `turns:2`）、步进校验（180° 半完成态：任意向起手 / 同向完成 / 反向退回）、走错红字 + 撤销（快照回滚）、`isSolved` 兜底通关、goal 关判定（`isWhiteCrossSolved`）、单步/自动演示（450ms，`source:'system'`）、localStorage 进度（`magiccube.lbl.progress`）。
+- **`ui.js`** — 右侧栏渲染与事件桥接（阶段/子关导航、遮罩开关、公式胶囊、键位提示、工具栏、通关条）。
+- **`verify.js`** — 公式自检：控制台 `import('./src/tutorial/verify.js').then(m => m.run())`，逐关验证 setup+guide 位姿恒等（误差 < 1e-4）。
+
+关键机制：`onMoveComplete` 双路捕获用户输入（队列完成点 + `endDrag`），教学引擎只对 `source==='user'` 校验；建题走 `applyMovesInstant`（安全清队列），演示/撤销走 `source:'system'` 并在关键期 `setInteractionLocked(true)`。
+
+### 教学模式操作约定
+
+- 大写键 = 顺时针（同名按钮），小写键 = 逆时针；180° 步（如 `R2`）接受任意方向起手，同向第二下完成
+- `s`/`z` 仅自由模式；`Esc` 两种模式都可跳过剩余动画
+- 教学模式隐藏打乱/还原/重置按钮；【回正视角】平滑回 `(4.2, 3.0, 4.8)`
 
 ### `index.html` — UI 布局
 
@@ -78,14 +107,14 @@ magiccube/
 
 | 按键 | 操作 |
 |---|---|
-| `r` / `R` | 右面 顺时针/逆时针 |
-| `l` / `L` | 左面 顺时针/逆时针 |
-| `u` / `U` | 上面 顺时针/逆时针 |
-| `d` / `D` | 下面 顺时针/逆时针 |
-| `f` / `F` | 前面 顺时针/逆时针 |
-| `b` / `B` | 后面 顺时针/逆时针 |
-| `s` | 打乱 |
-| `z` | 还原 |
+| `R` / `r` | 右面 顺时针/逆时针 |
+| `L` / `l` | 左面 顺时针/逆时针 |
+| `U` / `u` | 上面 顺时针/逆时针 |
+| `D` / `d` | 下面 顺时针/逆时针 |
+| `F` / `f` | 前面 顺时针/逆时针 |
+| `B` / `b` | 后面 顺时针/逆时针 |
+| `s` | 打乱（仅自由模式） |
+| `z` | 还原（仅自由模式） |
 
 ## 运行方式
 
@@ -110,12 +139,12 @@ npx serve .
 
 ```js
 const FACE_COLORS = {
-  right: 0xe53935,   // 亮红
-  left:  0xff7518,   // 亮橙
+  right: 0xc41e3a,   // 红
+  left:  0xff5800,   // 橙
   up:    0xffffff,   // 白
-  down:  0xffd700,   // 亮黄
-  front: 0x00c853,   // 亮绿
-  back:  0x1a73e8,   // 亮蓝
+  down:  0xffd500,   // 黄
+  front: 0x009e60,   // 绿
+  back:  0x0051ba,   // 蓝
   inner: 0x1a1a1a,   // 内部黑色（缝隙）
 };
 ```
@@ -142,11 +171,12 @@ controls.maxDistance = 12;
 
 - 还原算法采用"反转历史"策略，不支持从任意已打乱状态求解（需要完整 Kociemba 算法）
 - 不支持中间层旋转（M/E/S）—— 始终单层操作
+- 单次拖拽手势最多旋转 90°（转 180° 需拖两次）
 - 不支持触摸拖动旋转面（仅 OrbitControls 操控视角）
 
 ## 开发原则
 
 1. **无状态文件** — 所有状态在运行时构建，页面刷新即重置
 2. **异步动画** — 面旋转返回 Promise，外部可 await
-3. **防并发** — `isAnimating` 标志防止动画重叠
+3. **动作队列** — 所有旋转经队列串行执行，输入不丢、历史与执行一一对应
 4. **坐标取整** — 每次旋转后对 position 四舍五入，防止浮点漂移
