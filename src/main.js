@@ -13,6 +13,8 @@ import { createTutorialUI } from './tutorial/ui.js';
 
 /* ─── DOM refs ─── */
 const container = document.getElementById('canvas-container');
+const controlsEl = document.getElementById('controls');
+const modeBarEl  = document.getElementById('mode-bar');
 const statusEl  = document.getElementById('status');
 const moveCountEl = document.getElementById('move-count');
 const scrambleBtn  = document.getElementById('btn-scramble');
@@ -32,7 +34,10 @@ const camera = new THREE.PerspectiveCamera(
   0.1,
   40,
 );
-camera.position.set(6.0, 4.3, 6.9);
+// 观察方向固定（右上往前看的斜 45°），距离由 fitCameraToView() 按可用区域实时算
+const HOME_DIR = new THREE.Vector3(6.0, 4.3, 6.9).normalize();
+const homePos = new THREE.Vector3();
+camera.position.copy(HOME_DIR).multiplyScalar(10.1);
 camera.lookAt(0, 0, 0);
 
 /* ─── 渲染器 ─── */
@@ -48,7 +53,7 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.08;
 controls.minDistance = 3.5;
-controls.maxDistance = 16;
+controls.maxDistance = 24;
 controls.target.set(0, 0, 0);
 controls.update();
 
@@ -77,13 +82,119 @@ const cube = new RubiksCube(scene, { animSpeedMs: 120 });
 cube.onUpdate = updateUI;
 updateUI();
 
+/* ─── 取景 ───
+ * 画面里真正能用的区域是「顶部模式栏以下、底部控制面板以上」。
+ * 直接用 setViewOffset 把视觉中心挪到这块区域的中央，再按 8 个角点的真实投影
+ * 迭代出刚好放得下的相机距离 —— 不靠拍脑袋估数字，窗口/侧栏/面板高度变了也自动跟。
+ */
+const CUBE_HALF = cube.cubieSize / 2 + 1; // 块心在 ±1，再外扩半个方块
+let viewAdjusted = false; // 用户手动缩放/旋转过就不再自动改距离
+
+const _probe = new THREE.Vector3();
+
+/** 魔方 8 个角点投影到 NDC 后的包围盒 */
+function _ndcBox() {
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (let i = 0; i < 8; i++) {
+    _probe
+      .set(
+        (i & 1 ? 1 : -1) * CUBE_HALF,
+        (i & 2 ? 1 : -1) * CUBE_HALF,
+        (i & 4 ? 1 : -1) * CUBE_HALF,
+      )
+      .project(camera);
+    minX = Math.min(minX, _probe.x);
+    maxX = Math.max(maxX, _probe.x);
+    minY = Math.min(minY, _probe.y);
+    maxY = Math.max(maxY, _probe.y);
+  }
+  return { minX, maxX, minY, maxY, sx: maxX - minX, sy: maxY - minY };
+}
+
+/** 读布局、设置投影偏移，返回可用区域参数 */
+function _layoutInsets() {
+  const w = container.clientWidth;
+  const h = container.clientHeight;
+  const panelH = controlsEl ? controlsEl.offsetHeight : 0;
+  const topInset = modeBarEl ? Math.round(modeBarEl.getBoundingClientRect().bottom) + 10 : 0;
+  const cy = (topInset + (h - panelH)) / 2; // 可用区的竖直中心（像素）
+  camera.aspect = w / h;
+  // 偏移量 h/2-cy：把世界原点放到 cy 处，画面整体上移，但 FOV 不变
+  camera.setViewOffset(w, h, 0, h / 2 - cy, w, h);
+  camera.updateProjectionMatrix();
+  return { w, h, panelH, topInset };
+}
+
+/**
+ * 迭代出「刚好放下」的距离写入 homePos，并把投影偏移校准到包围盒中心。
+ * 透视下立方体近端大、远端小，包围盒并不以原点为中心，所以尺寸和位置要分开收敛。
+ */
+function _computeFit({ w, h, panelH, topInset }) {
+  const usableH = Math.max(80, h - panelH - topInset);
+  const cy = (topInset + (h - panelH)) / 2;
+  // 目标高度 = min(窗口高度的 54%, 可用区域的 94%)：
+  // 前者管「别显得太大」，后者管「绝不被底部面板挡住」，两者取小
+  const targetPx = Math.min(h * 0.54, usableH * 0.94);
+  const targetY = (2 * targetPx) / h;
+  const targetX = 1.84; // 横向留 8%
+
+  const savedPos = camera.position.clone();
+  const savedQ = camera.quaternion.clone();
+
+  let d = savedPos.length() || 12;
+  let offsetY = h / 2 - cy;
+
+  for (let pass = 0; pass < 3; pass++) {
+    for (let i = 0; i < 6; i++) {
+      camera.setViewOffset(w, h, 0, offsetY, w, h);
+      camera.position.copy(HOME_DIR).multiplyScalar(d);
+      camera.lookAt(0, 0, 0);
+      camera.updateMatrixWorld(true);
+      const { sx, sy } = _ndcBox();
+      const k = Math.max(sy / targetY, sx / targetX);
+      if (Math.abs(k - 1) < 0.008) break;
+      d = THREE.MathUtils.clamp(d * k, controls.minDistance, controls.maxDistance);
+    }
+    // 偏移只平移不改缩放：把包围盒中心对到可用区中心
+    const { minY, maxY } = _ndcBox();
+    const centerPx = ((1 - (minY + maxY) / 2) / 2) * h;
+    const delta = centerPx - cy;
+    if (Math.abs(delta) < 0.5) break;
+    offsetY += delta;
+  }
+
+  camera.setViewOffset(w, h, 0, offsetY, w, h);
+  camera.position.copy(savedPos);
+  camera.quaternion.copy(savedQ);
+  camera.updateMatrixWorld(true);
+  homePos.copy(HOME_DIR).multiplyScalar(d);
+}
+
+/** 重新取景并瞬时归位 */
+function fitCameraToView() {
+  const box = _layoutInsets();
+  _computeFit(box);
+  camera.position.copy(homePos);
+  controls.target.set(0, 0, 0);
+  controls.update();
+}
+
+fitCameraToView();
+// 手动操作过视角就不再自动改距离，避免缩放到一半被拉回去
+controls.addEventListener('start', () => { viewAdjusted = true; });
+
 /* ─── 窗口调整 ─── */
 function onResize() {
   const w = container.clientWidth;
   const h = container.clientHeight;
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
+  if (!w || !h) return;
   renderer.setSize(w, h);
+  const box = _layoutInsets();
+  _computeFit(box); // 投影偏移每次都要校准（包围盒中心 ≠ 世界原点）
+  if (!viewAdjusted) {
+    camera.position.copy(homePos);
+    controls.target.set(0, 0, 0);
+  }
 }
 window.addEventListener('resize', onResize);
 
@@ -106,8 +217,11 @@ function updateUI() {
 /* ─── 回正视角 ─── */
 function resetView() {
   cube.resetOrientation();
+  viewAdjusted = false;
+  const box = _layoutInsets();
+  _computeFit(box);
   const start = camera.position.clone();
-  const end = new THREE.Vector3(6.0, 4.3, 6.9);
+  const end = homePos.clone();
   const t0 = performance.now();
   const dur = 500;
   (function tick() {
