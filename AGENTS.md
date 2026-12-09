@@ -93,7 +93,7 @@ magiccube/
 
 - 大写键 = 顺时针（同名按钮），小写键 = 逆时针；180° 步（如 `R2`）接受任意方向起手，同向第二下完成
 - `s`/`z` 仅自由模式；`Esc` 两种模式都可跳过剩余动画
-- 教学模式隐藏打乱/还原/重置按钮；【回正视角】平滑回 `(4.2, 3.0, 4.8)`
+- 教学模式隐藏打乱/还原/重置按钮；【回正视角】平滑回 `(6.0, 4.3, 6.9)`
 
 ### `index.html` — UI 布局
 
@@ -162,7 +162,7 @@ const cube = new RubiksCube(scene, { animSpeedMs: 80 });
 修改相机位置和 OrbitControls 的 min/maxDistance：
 
 ```js
-camera.position.set(4.2, 3.0, 4.8);
+camera.position.set(6.0, 4.3, 6.9);
 controls.minDistance = 3.5;
 controls.maxDistance = 12;
 ```

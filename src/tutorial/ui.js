@@ -15,30 +15,36 @@ export function createTutorialUI({ engine, root, onResetView }) {
       <div class="tut-stages" data-el="stages"></div>
       <div class="tut-lessons" data-el="lessons"></div>
     </div>
-    <div class="tut-goal" data-el="goal"></div>
-    <div class="tut-hint" data-el="hint"></div>
-    <div class="tut-mask">
-      <button class="tut-btn" data-act="mask-focus">聚焦本步</button>
-      <button class="tut-btn" data-act="mask-full">显示全色</button>
+    <div class="tut-goal">
+      <div class="tut-goal-text" data-el="goal"></div>
+      <div class="tut-goal-hint" data-el="hint"></div>
     </div>
     <div class="tut-steps-wrap">
-      <div class="tut-steps-title">公式步骤</div>
+      <div class="tut-steps-head">
+        <div class="tut-steps-title">公式步骤</div>
+        <div class="tut-mask">
+          <button class="tut-btn mini" data-act="mask-focus">聚焦本步</button>
+          <button class="tut-btn mini" data-act="mask-full">显示全色</button>
+        </div>
+      </div>
       <div class="tut-steps" data-el="steps"></div>
     </div>
     <div class="tut-keyhint" data-el="keyhint"></div>
     <div class="tut-message" data-el="message"></div>
-    <div class="tut-actions">
-      <button class="tut-btn" data-act="demo-step" data-el="demoStepBtn">单步提示</button>
-      <button class="tut-btn" data-act="demo-all" data-el="demoAllBtn">自动演示</button>
-      <button class="tut-btn" data-act="undo" data-el="undoBtn">撤销上一步</button>
-      <button class="tut-btn" data-act="reset">重置本关</button>
-      <button class="tut-btn" data-act="reset-view">回正视角</button>
-    </div>
-    <div class="tut-win" data-el="win" hidden>
-      <div class="tut-win-text">本关完成！</div>
-      <div class="tut-win-actions">
-        <button class="tut-btn" data-act="retry">再练一次</button>
-        <button class="tut-btn primary" data-act="next">下一关</button>
+    <div class="tut-footer">
+      <div class="tut-win" data-el="win" hidden>
+        <span class="tut-win-text">本关完成！</span>
+        <span class="tut-win-actions">
+          <button class="tut-btn mini" data-act="retry">再练一次</button>
+          <button class="tut-btn mini primary" data-act="next">下一关</button>
+        </span>
+      </div>
+      <div class="tut-actions">
+        <button class="tut-btn" data-act="demo-step" data-el="demoStepBtn">单步提示</button>
+        <button class="tut-btn" data-act="demo-all" data-el="demoAllBtn">自动演示</button>
+        <button class="tut-btn" data-act="undo" data-el="undoBtn">撤销上一步</button>
+        <button class="tut-btn" data-act="reset">重置本关</button>
+        <button class="tut-btn" data-act="reset-view">回正视角</button>
       </div>
     </div>
   `;
@@ -110,8 +116,8 @@ export function createTutorialUI({ engine, root, onResetView }) {
       els.keyhint.textContent = tok ? keyHint(tok) : '';
     }
 
-    // 提示 / 错误信息
-    const msg = engine.message;
+    // 提示 / 错误信息（通关时由底部横幅展示，不再重复）
+    const msg = engine.completed ? null : engine.message;
     els.message.textContent = msg ? msg.text : '';
     els.message.className = 'tut-message' + (msg ? ` ${msg.type}` : '');
 

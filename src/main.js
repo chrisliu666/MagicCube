@@ -22,16 +22,16 @@ const scrambleCountInput = document.getElementById('scramble-count');
 /* ─── 场景 ─── */
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xf5f0eb);
-scene.fog = new THREE.Fog(0xf5f0eb, 10, 20);
+scene.fog = new THREE.Fog(0xf5f0eb, 16, 32);
 
 /* ─── 相机 ─── */
 const camera = new THREE.PerspectiveCamera(
   40,
   container.clientWidth / container.clientHeight,
   0.1,
-  20,
+  40,
 );
-camera.position.set(4.2, 3.0, 4.8);
+camera.position.set(6.0, 4.3, 6.9);
 camera.lookAt(0, 0, 0);
 
 /* ─── 渲染器 ─── */
@@ -47,7 +47,7 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.08;
 controls.minDistance = 3.5;
-controls.maxDistance = 12;
+controls.maxDistance = 16;
 controls.target.set(0, 0, 0);
 controls.update();
 
@@ -105,7 +105,7 @@ function updateUI() {
 /* ─── 回正视角 ─── */
 function resetView() {
   const start = camera.position.clone();
-  const end = new THREE.Vector3(4.2, 3.0, 4.8);
+  const end = new THREE.Vector3(6.0, 4.3, 6.9);
   const t0 = performance.now();
   const dur = 500;
   (function tick() {
