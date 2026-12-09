@@ -29,7 +29,7 @@ export const MASKS = {
   topYellow: (p, key) => p.y !== 1 || key === 'up',
 };
 
-/* ─── 七阶段 · 十二子关 ─── */
+/* ─── 七阶段 · 十四子关 ─── */
 export const LESSONS = [
   {
     id: '1',
@@ -207,7 +207,7 @@ export const LESSONS = [
   },
 ];
 
-/** 展平为 12 个子关的一维列表（便于导航与自检） */
+/** 展平为 14 个子关的一维列表（便于导航与自检） */
 export const FLAT_LESSONS = LESSONS.flatMap(stage =>
   stage.lessons.map(lesson => ({ ...lesson, stageId: stage.id, stageTitle: stage.title })),
 );

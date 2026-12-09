@@ -61,6 +61,13 @@ const FACE_DEFS = {
 
 const FACE_NAMES = Object.keys(FACE_DEFS); // ['R','L','U','D','F','B']
 
+/* ─── 整体翻转用的世界轴 ─── */
+const VIEW_AXES = {
+  x: new THREE.Vector3(1, 0, 0),
+  y: new THREE.Vector3(0, 1, 0),
+  z: new THREE.Vector3(0, 0, 1),
+};
+
 /* ─── 辅助函数 ─── */
 function easeInOutCubic(t) {
   return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
@@ -107,6 +114,15 @@ export class RubiksCube {
     this.onUpdate = null;
     /** 旋转完成回调 onMoveComplete(face, dir, source)，source = 'user' | 'system' */
     this.onMoveComplete = null;
+    /** 整体翻转视角动画中 */
+    this._viewRotating = false;
+    /** 待执行的翻转请求 */
+    this._viewQueue = [];
+
+    // 全部小方块挂在 root 下：整体翻转只转 root，块自身坐标保持不变，
+    // 因此教学引擎用 local 坐标做的判定（isSolved / 遮罩）完全不受影响。
+    this.root = new THREE.Group();
+    this.scene.add(this.root);
 
     this._build();
   }
@@ -119,6 +135,23 @@ export class RubiksCube {
   /** 当前配色方案名 */
   get colorScheme() {
     return this._colorScheme;
+  }
+
+  /** 用户输入是否被锁定（教学演示/建题期间） */
+  get interactionLocked() {
+    return this._interactionLocked;
+  }
+
+  /** 等待动作队列跑完（不含拖拽）；期间可调用 skip() 加速 */
+  whenIdle() {
+    if (!this._processing && this._queue.length === 0) return Promise.resolve();
+    return new Promise(resolve => {
+      const check = () => {
+        if (!this._processing && this._queue.length === 0) resolve();
+        else setTimeout(check, 24);
+      };
+      check();
+    });
   }
 
   /* ─── 构建 ─── */
@@ -158,7 +191,7 @@ export class RubiksCube {
           );
           mesh.add(line);
 
-          this.scene.add(mesh);
+          this.root.add(mesh);
           this.cubelets.push(mesh);
         }
       }
@@ -212,14 +245,14 @@ export class RubiksCube {
     );
 
     const pivot = new THREE.Object3D();
-    this.scene.add(pivot);
+    this.root.add(pivot);
     selected.forEach(c => pivot.attach(c));
 
     const finish = () => {
       pivot.rotation[axis] = angle;
       pivot.updateMatrixWorld(true);
       selected.forEach(c => {
-        this.scene.attach(c);
+        this.root.attach(c);
         c.position.x = Math.round(c.position.x);
         c.position.y = Math.round(c.position.y);
         c.position.z = Math.round(c.position.z);
@@ -227,7 +260,7 @@ export class RubiksCube {
       while (pivot.children.length > 0) {
         pivot.remove(pivot.children[0]);
       }
-      this.scene.remove(pivot);
+      this.root.remove(pivot);
     };
 
     if (duration <= 0) {
@@ -282,6 +315,98 @@ export class RubiksCube {
   /** 跳过剩余动画：进行中的动作立即结束，队列瞬时执行 */
   skip() {
     if (this.isAnimating) this._fastForward = true;
+  }
+
+  /* ─── 整体翻转（换手观察角度，不动魔方状态） ─── */
+
+  /** 是否正在做整体翻转动画 */
+  get isRotatingView() {
+    return this._viewRotating;
+  }
+
+  /**
+   * 像真人换手一样把整个魔方转 90°：只旋转 root 组，块自身坐标不变。
+   * @param {'x'|'y'|'z'} axis
+   * @param {number} dir 1 = 与同名面顺时针对应（x 同 R，y 同 U，z 同 F）
+   */
+  async rotateView(axis, dir = 1, duration = 200) {
+    if (!VIEW_AXES[axis]) return;
+    // 连按不丢：排队依次执行
+    this._viewQueue.push({ axis, dir, duration });
+    if (this._viewRotating) return;
+    while (this._viewQueue.length) {
+      const job = this._viewQueue.shift();
+      const q = new THREE.Quaternion().setFromAxisAngle(
+        VIEW_AXES[job.axis],
+        (job.dir * Math.PI) / 2,
+      );
+      const target = this.root.quaternion.clone().premultiply(q);
+      await this._rotateRootTo(target, job.duration);
+    }
+  }
+
+  /** 回到标准观察角度 */
+  async resetOrientation(duration = 320) {
+    this._viewQueue.length = 0;
+    while (this._viewRotating) await new Promise(r => setTimeout(r, 16));
+    await this._rotateRootTo(new THREE.Quaternion(), duration);
+  }
+
+  _rotateRootTo(target, duration = 200) {
+    const start = this.root.quaternion.clone();
+    if (duration <= 0) {
+      this.root.quaternion.copy(target);
+      return Promise.resolve();
+    }
+    this._viewRotating = true;
+    return new Promise(resolve => {
+      const t0 = performance.now();
+      const tick = () => {
+        const t = Math.min((performance.now() - t0) / duration, 1);
+        this.root.quaternion.copy(start).slerp(target, easeInOutCubic(t));
+        if (t < 1) {
+          requestAnimationFrame(tick);
+        } else {
+          this.root.quaternion.copy(target);
+          this._viewRotating = false;
+          resolve();
+        }
+      };
+      tick();
+    });
+  }
+
+  /* ─── 状态导出（供求解器使用） ─── */
+
+  /**
+   * 导出 20 个可动块的位置与朝向（局部坐标系，与 root 的翻转无关）。
+   * 结构见 solver/lbl.js 文件头。
+   */
+  exportState() {
+    const pieces = [];
+    const v = new THREE.Vector3();
+    const basis = (c, x, y, z) => {
+      v.set(x, y, z).applyQuaternion(c.quaternion);
+      return [Math.round(v.x), Math.round(v.y), Math.round(v.z)];
+    };
+    for (const c of this.cubelets) {
+      const p = c.userData.initPos;
+      const zeros = (p.x === 0 ? 1 : 0) + (p.y === 0 ? 1 : 0) + (p.z === 0 ? 1 : 0);
+      if (zeros >= 2) continue; // 中心块不参与
+      pieces.push({
+        kind: zeros === 0 ? 'c' : 'e',
+        home: [p.x, p.y, p.z],
+        pos: [
+          Math.round(c.position.x),
+          Math.round(c.position.y),
+          Math.round(c.position.z),
+        ],
+        bx: basis(c, 1, 0, 0),
+        by: basis(c, 0, 1, 0),
+        bz: basis(c, 0, 0, 1),
+      });
+    }
+    return pieces;
   }
 
   /* ─── 教学扩展 ─── */
@@ -352,7 +477,7 @@ export class RubiksCube {
   /* ─── 辅助：创建 pivot 并将小方块挂上去 ─── */
   _createPivot(cubies) {
     const pivot = new THREE.Object3D();
-    this.scene.add(pivot);
+    this.root.add(pivot);
     cubies.forEach(c => pivot.attach(c));
     return pivot;
   }
@@ -361,12 +486,12 @@ export class RubiksCube {
   _finalizeDrag({ pivot, cubies }) {
     pivot.updateMatrixWorld(true);
     cubies.forEach(c => {
-      this.scene.attach(c);
+      this.root.attach(c);
       c.position.x = Math.round(c.position.x);
       c.position.y = Math.round(c.position.y);
       c.position.z = Math.round(c.position.z);
     });
-    this.scene.remove(pivot);
+    this.root.remove(pivot);
   }
 
   /* ─── 获取面定义（供外界拖拽计算角度用） ─── */
@@ -451,7 +576,7 @@ export class RubiksCube {
           drag.pivot.rotation[drag.axis] = targetAngle;
 
           // 在清理 pivot 前把蒙版拆回场景
-          if (overlay) this.scene.attach(overlay);
+          if (overlay) this.root.attach(overlay);
 
           this._finalizeDrag(drag);
           resolve();
@@ -536,8 +661,9 @@ export class RubiksCube {
    * @param {object} [opts]
    * @param {string} [opts.colorScheme] 重置时切换配色方案
    */
-  reset(opts = {}) {
-    if (this.isAnimating) return;
+  async reset(opts = {}) {
+    // 动画/拖拽进行中也能重置：先让队列收尾，再重建
+    await this._quiesce();
     if (opts.colorScheme) this._colorScheme = opts.colorScheme;
     this._queue.forEach(it => it.resolve());
     this._queue = [];
@@ -550,7 +676,7 @@ export class RubiksCube {
   /* ─── 重建全部小方块（dispose + build） ─── */
   _rebuild() {
     this.cubelets.forEach(c => {
-      this.scene.remove(c);
+      this.root.remove(c);
       c.traverse(obj => {
         obj.geometry?.dispose();
         if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose());

@@ -30,6 +30,7 @@ export function createTutorialUI({ engine, root, onResetView }) {
       <div class="tut-steps" data-el="steps"></div>
     </div>
     <div class="tut-keyhint" data-el="keyhint"></div>
+    <div class="tut-tip">换手观察：<b>x</b> / <b>y</b> / <b>z</b> 整体翻转（Shift 反向）</div>
     <div class="tut-message" data-el="message"></div>
     <div class="tut-footer">
       <div class="tut-win" data-el="win" hidden>

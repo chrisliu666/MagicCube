@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RubiksCube } from './cube.js';
+import { solve as solveCube } from './solver/lbl.js';
 import { TutorialEngine } from './tutorial/engine.js';
 import { createTutorialUI } from './tutorial/ui.js';
 
@@ -104,6 +105,7 @@ function updateUI() {
 
 /* ─── 回正视角 ─── */
 function resetView() {
+  cube.resetOrientation();
   const start = camera.position.clone();
   const end = new THREE.Vector3(6.0, 4.3, 6.9);
   const t0 = performance.now();
@@ -134,6 +136,8 @@ async function setMode(next) {
   document.body.dataset.mode = mode;
   document.getElementById('btn-mode-free').classList.toggle('active', mode === 'free');
   document.getElementById('btn-mode-tutorial').classList.toggle('active', mode === 'tutorial');
+
+  cube.resetOrientation(260); // 换模式先回到标准观察角度
 
   if (mode === 'tutorial') {
     engine.setActive(true);
@@ -174,9 +178,23 @@ const FACE_KEYS = {
   'B': { face: 'B', dir:  1 },
 };
 
+/* 整体翻转：x/y/z 与同名面同向，Shift（大写）反向 —— 和真实换手一致 */
+const ROT_KEYS = {
+  x: { axis: 'x', dir: 1 }, X: { axis: 'x', dir: -1 },
+  y: { axis: 'y', dir: 1 }, Y: { axis: 'y', dir: -1 },
+  z: { axis: 'z', dir: 1 }, Z: { axis: 'z', dir: -1 },
+};
+
 document.addEventListener('keydown', async (e) => {
   if (e.isComposing || e.key === 'Process') return;
   if (e.target instanceof HTMLInputElement) return;
+
+  const rot = ROT_KEYS[e.key];
+  if (rot) {
+    e.preventDefault();
+    await cube.rotateView(rot.axis, rot.dir);
+    return;
+  }
 
   const binding = FACE_KEYS[e.key];
   if (binding) {
@@ -190,7 +208,8 @@ document.addEventListener('keydown', async (e) => {
     await onScramble();
     return;
   }
-  if (e.key === 'z' && !e.ctrlKey && !e.metaKey && mode === 'free') {
+  // 还原改用 Enter：z 让位给标准记法的整体翻转
+  if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && mode === 'free') {
     e.preventDefault();
     await onSolve();
     return;
@@ -201,6 +220,13 @@ document.addEventListener('keydown', async (e) => {
 });
 
 /* ─── UI 按钮事件 ─── */
+
+// 整体翻转按钮
+document.querySelectorAll('[data-rot]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    cube.rotateView(btn.dataset.rot, parseInt(btn.dataset.dir ?? '1', 10));
+  });
+});
 
 // 面旋转按钮
 document.querySelectorAll('[data-face]').forEach(btn => {
@@ -218,15 +244,46 @@ async function onScramble() {
   updateUI();
 }
 
+let _solving = false;
+
+/** 还原：真求解（任意合法局面），失败时退回「反转历史」 */
 async function onSolve() {
-  await cube.solve();
-  updateUI();
+  if (_solving || _dragState) return;
+  _solving = true;
+  try {
+    cube.skip();
+    await cube.whenIdle();
+
+    const solution = solveCube(cube.exportState());
+    if (!solution) {
+      // 正常不会走到这里；兜底用历史逆序
+      await cube.solve();
+      flashStatus('求解失败，已按历史还原');
+      return;
+    }
+    if (solution.length === 0) {
+      flashStatus('已经是复原状态');
+      return;
+    }
+    await Promise.all(
+      solution.map(m => cube.doMove(m.face, m.dir, { source: 'system', duration: 45 })),
+    );
+    updateUI();
+    flashStatus(`已求解 · ${solution.length} 步`);
+  } finally {
+    _solving = false;
+  }
+}
+
+function flashStatus(text) {
+  statusEl.textContent = text;
+  statusEl.className = 'status-ready';
 }
 
 scrambleBtn?.addEventListener('click', onScramble);
 solveBtn?.addEventListener('click', onSolve);
-resetBtn?.addEventListener('click', () => {
-  cube.reset();
+resetBtn?.addEventListener('click', async () => {
+  await cube.reset();
   updateUI();
 });
 
@@ -253,7 +310,8 @@ const _overlayMat = new THREE.MeshBasicMaterial({
 });
 const _overlay = new THREE.Mesh(new THREE.PlaneGeometry(2.85, 2.85), _overlayMat);
 _overlay.visible = false;
-scene.add(_overlay);
+// 挂到 root 下：整体翻转时蒙版跟着魔方一起转
+cube.root.add(_overlay);
 
 let _lastHoverFace = null;
 
@@ -292,15 +350,18 @@ function _faceFromNormal(normal) {
   return normal.z > 0 ? 'F' : 'B';
 }
 
-/** 将鼠标射线与给定平面相交，返回 3D 交点 */
+/** 把鼠标射线投到魔方「局部坐标系」里的指定平面上，返回交点（局部坐标） */
 function _rayPlaneHit(event, plane) {
   _ndc(event);
   _rc.setFromCamera(_pt, camera);
-  const d = plane.normal.dot(_rc.ray.direction);
+  const invQ = cube.root.quaternion.clone().invert();
+  const origin = _rc.ray.origin.clone().applyQuaternion(invQ);
+  const dir = _rc.ray.direction.clone().applyQuaternion(invQ);
+  const d = plane.normal.dot(dir);
   if (Math.abs(d) < 0.0001) return null;
-  const t = -(plane.normal.dot(_rc.ray.origin) + plane.constant) / d;
+  const t = -(plane.normal.dot(origin) + plane.constant) / d;
   if (t < 0) return null;
-  return _rc.ray.origin.clone().add(_rc.ray.direction.clone().multiplyScalar(t));
+  return origin.add(dir.multiplyScalar(t));
 }
 
 /** 在面的 2D 平面坐标系中计算点的角度（弧度，绕 axis 正方向右手系） */
@@ -323,23 +384,26 @@ renderer.domElement.addEventListener('pointerdown', (event) => {
   if (!hits.length) return;
 
   const hit = hits[0];
+  const invQ = cube.root.quaternion.clone().invert();
   const normal = hit.face.normal.clone();
   normal.transformDirection(hit.object.matrixWorld);
+  normal.applyQuaternion(invQ); // 世界法向 → 魔方局部法向（整体翻转后依然正确）
   normal.x = Math.round(normal.x);
   normal.y = Math.round(normal.y);
   normal.z = Math.round(normal.z);
   const face = _faceFromNormal(normal);
+  const localHit = hit.point.clone().applyQuaternion(invQ);
 
-  // 先把高亮蒙版定位到当前面，再开始拖拽（蒙版随面旋转）
-  _showOverlay(face, 0.4);
+  // 先确认能开始拖拽再点亮蒙版：教学锁定/动画中不会留下蓝色残影
   const drag = cube.startDrag(face, _overlay);
   if (!drag) return;
+  _showOverlay(face, 0.4);
 
-  // 过抓取点、垂直于面法线的平面（包含旋转轴，角度增益 1:1 跟手）
-  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, hit.point);
+  // 过抓取点、垂直于面法线的平面（局部系，含旋转轴，角度增益 1:1 跟手）
+  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, localHit);
 
   const axis = RubiksCube.getFaceDef(face).axis;
-  const initAngle = _angleInFace(axis, hit.point);
+  const initAngle = _angleInFace(axis, localHit);
 
   _dragState = { drag, plane, axis, prevAngle: initAngle, accumAngle: 0 };
   controls.enabled = false;
@@ -371,14 +435,22 @@ renderer.domElement.addEventListener('pointermove', (event) => {
     renderer.domElement.style.cursor = 'wait';
     return;
   }
+  // 教学演示/建题锁定期间不给高亮：看得见却转不动是最糟的反馈
+  if (cube.interactionLocked) {
+    _hideOverlay();
+    renderer.domElement.style.cursor = '';
+    return;
+  }
   _ndc(event);
   _rc.setFromCamera(_pt, camera);
   const hits = _rc.intersectObjects(cube.cubelets, false);
 
   if (hits.length) {
     const hit = hits[0];
+    const invQ = cube.root.quaternion.clone().invert();
     const n = hit.face.normal.clone();
     n.transformDirection(hit.object.matrixWorld);
+    n.applyQuaternion(invQ);
     n.x = Math.round(n.x);
     n.y = Math.round(n.y);
     n.z = Math.round(n.z);
