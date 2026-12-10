@@ -17,7 +17,7 @@
 
 ## 线上快速开始
 
-打开浏览器访问 `https://chrisliu666.github.io/MagicCube/`
+打开浏览器访问 https://chrisliu666.github.io/MagicCube/ 
 
 ## 本地快速开始
 
