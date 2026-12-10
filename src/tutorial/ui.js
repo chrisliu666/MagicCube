@@ -10,6 +10,7 @@ import { keyHint, viewFaceOf } from './engine.js';
 
 export function createTutorialUI({ engine, root }) {
   root.innerHTML = `
+    <div class="tut-sysline" data-el="sysline"></div>
     <div class="tut-head">
       <div class="tut-title">层先法教学</div>
       <div class="tut-stages" data-el="stages"></div>
@@ -51,6 +52,7 @@ export function createTutorialUI({ engine, root }) {
 
   const $ = (sel) => root.querySelector(`[data-el="${sel}"]`);
   const els = {
+    sysline: $('sysline'),
     stages: $('stages'),
     lessons: $('lessons'),
     goal: $('goal'),
@@ -65,6 +67,10 @@ export function createTutorialUI({ engine, root }) {
   };
 
   /* ─── 渲染 ─── */
+
+  /** 把 U R U' R' 这类公式串包成 <b>，goal/keyhint 的视觉锚点 */
+  const hl = (text) =>
+    String(text).replace(/(?<![A-Za-z0-9])([RLUDFB](?:2|')?)(?![A-Za-z0-9])/g, '<b>$1</b>');
 
   function render() {
     const lesson = engine.lesson;
@@ -88,8 +94,10 @@ export function createTutorialUI({ engine, root }) {
       </button>`;
     }).join('');
 
-    els.goal.textContent = stage.goal;
-    els.hint.textContent = lesson.hint ?? '';
+    els.sysline.textContent =
+      `SYS:READY // STAGE ${stage.id} · ${stage.title} // LESSON ${lesson.id}`;
+    els.goal.innerHTML = hl(stage.goal);
+    els.hint.innerHTML = hl(lesson.hint ?? '');
 
     // 遮罩开关态
     root.querySelectorAll('[data-act="mask-focus"]').forEach(b =>
@@ -100,7 +108,7 @@ export function createTutorialUI({ engine, root }) {
     // 公式步骤条
     if (engine.isGoalMode) {
       els.steps.innerHTML = '<div class="tut-steps-free">自由拼出白色十字即过关</div>';
-      els.keyhint.textContent = '转动任意面拼十字：白棱到底面、侧面颜色对齐中心块';
+      els.keyhint.innerHTML = hl('转动任意面拼十字：白棱送到顶面、白色朝上，侧面颜色对齐中心块');
     } else {
       els.steps.innerHTML = engine.tokens.map((t, i) => {
         let cls = 'tut-step pending';
@@ -113,9 +121,11 @@ export function createTutorialUI({ engine, root }) {
         return `<span class="${cls}">${mark}${engine.tokenText(t)}${half}</span>`;
       }).join('');
       const tok = engine.currentToken;
-      els.keyhint.textContent = tok
-        ? keyHint(tok, viewFaceOf(engine.cube, tok.modelFace))
-        : '';
+      const hint = tok ? keyHint(tok, viewFaceOf(engine.cube, tok.modelFace)) : '';
+      // 键位名（Shift+R / R / r）加粗成 HUD 键帽
+      els.keyhint.innerHTML = hint
+        .replace(/(Shift\+[A-Za-z0-9]+)/g, '<b>$1</b>')
+        .replace(/(按|点|：|、|或)\s*([a-zA-Z0-9])(?![<\w])/g, '$1 <b>$2</b>');
     }
 
     // 提示 / 错误信息（通关时由底部横幅展示，不再重复）

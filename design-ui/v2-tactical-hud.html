@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>V2 · HUD 战术控制台 — 层先法教学 UI</title>
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* V2 HUD 战术控制台：切角面板 + 琥珀/钢蓝 + 扫描线 */
+* { margin:0; padding:0; box-sizing:border-box; }
+body {
+  font-family:Rajdhani,'Noto Sans SC','Segoe UI',sans-serif;
+  background:#0b0e13; color:#c9d4e3; height:100vh; overflow:hidden;
+}
+.app { display:flex; height:100vh; position:relative; }
+.app::after {
+  content:''; pointer-events:none; position:absolute; inset:0; z-index:5;
+  background:repeating-linear-gradient(0deg, rgba(255,255,255,.022) 0 1px, transparent 1px 3px);
+}
+.viewport {
+  flex:1; position:relative; overflow:hidden;
+  background:
+    radial-gradient(700px 400px at 50% 40%, rgba(77,126,168,.10), transparent 65%),
+    linear-gradient(rgba(77,126,168,.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(77,126,168,.06) 1px, transparent 1px), #0b0e13;
+  background-size:auto, 38px 38px, 38px 38px, auto;
+}
+.vp-hint {
+  position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+  text-align:center; color:rgba(140,170,210,.42); letter-spacing:.5em;
+  font-size:13px; font-weight:600;
+}
+.vp-hint small { letter-spacing:.2em; font-size:11px; opacity:.75; display:block; margin-top:8px; }
+.reset-view {
+  position:absolute; right:24px; bottom:130px; cursor:pointer;
+  padding:10px 20px; font-family:inherit; font-size:13px; font-weight:600; letter-spacing:.18em;
+  color:#ffb454; background:rgba(255,180,84,.08);
+  border:1px solid rgba(255,180,84,.5);
+  clip-path:polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+}
+.panel-ghost {
+  position:absolute; left:0; right:0; bottom:0; height:96px;
+  background:rgba(14,18,26,.8); border-top:1px solid rgba(77,126,168,.25);
+  display:flex; align-items:center; justify-content:center; gap:10px;
+}
+.panel-ghost span { width:34px; height:34px; background:rgba(77,126,168,.12); border:1px solid rgba(77,126,168,.28); }
+.panel-ghost em {
+  font-style:normal; font-size:11px; letter-spacing:.2em; color:rgba(140,170,210,.5);
+  border:1px solid rgba(77,126,168,.3); padding:5px 14px;
+}
+/* ── 侧栏：战术面板（切角 + 面板分割线 + LED） ── */
+.tut {
+  width:430px; flex-shrink:0; height:100vh; overflow-y:auto;
+  background:#10151d; border-left:1px solid rgba(77,126,168,.35);
+  box-shadow:-30px 0 70px rgba(0,0,0,.5);
+  padding:24px 22px 18px; display:flex; flex-direction:column; gap:16px;
+  background-image:linear-gradient(rgba(77,126,168,.05) 1px, transparent 1px);
+  background-size:100% 28px;
+}
+.tut > * {
+  border-radius:0;
+  clip-path:polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+}
+.overline {
+  font-size:10.5px; letter-spacing:.32em; font-weight:600;
+  color:#ffb454; text-shadow:0 0 10px rgba(255,180,84,.5);
+}
+.tut-title {
+  font-size:24px; font-weight:700; letter-spacing:.35em; color:#e8eef7;
+  border-bottom:1px solid rgba(255,180,84,.4); padding-bottom:10px; margin-top:2px;
+  text-transform:uppercase;
+}
+.tut-title::before { content:'◤ '; color:#ffb454; letter-spacing:0; }
+.tut-title::after { content:' ◢'; color:#ffb454; letter-spacing:0; }
+.stages { display:flex; flex-direction:column; gap:3px; margin-top:4px; }
+.stage {
+  display:flex; align-items:center; gap:12px; padding:7px 12px; cursor:pointer;
+  font-size:13px; letter-spacing:.12em; color:#7688a3; font-weight:600;
+  border:1px solid transparent; transition:.15s;
+}
+.stage i {
+  width:9px; height:9px; flex-shrink:0;
+  background:#2c3648; border:1px solid #46566f;
+  clip-path:polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+.stage.done i { background:#4d7ea8; border-color:#6fa2cc; }
+.stage.active {
+  color:#ffcf8a; background:rgba(255,180,84,.08);
+  border-color:rgba(255,180,84,.45);
+}
+.stage.active i {
+  background:#ffb454; border-color:#ffd9a0;
+  box-shadow:0 0 12px rgba(255,180,84,.9); animation:blink 1.6s step-end infinite;
+}
+@keyframes blink { 50% { opacity:.35; } }
+.stage:hover { background:rgba(77,126,168,.12); color:#b8c6da; }
+.lessons { display:flex; gap:6px; margin-top:8px; }
+.lessons .lesson {
+  flex:1; padding:10px 6px; font-size:11.5px; font-weight:600; letter-spacing:.1em;
+  cursor:pointer; color:#8496b0; background:#161d28;
+  border:1px solid rgba(77,126,168,.35);
+  clip-path:polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
+}
+.lessons .lesson:hover { color:#cfe0f5; border-color:rgba(255,180,84,.5); }
+.lessons .lesson.active {
+  color:#0b0e13; background:#ffb454; border-color:#ffd9a0; font-weight:700;
+  box-shadow:0 0 18px rgba(255,180,84,.35);
+}
+.goal {
+  padding:14px 16px; background:#141b25;
+  border:1px solid rgba(77,126,168,.4); position:relative;
+}
+.goal::before {
+  content:'◤ OBJECTIVE'; position:absolute; top:-7px; left:12px;
+  font-size:9px; letter-spacing:.35em; color:#7fb2e0; background:#141b25; padding:0 8px; font-weight:700;
+}
+.goal p { font-size:13px; line-height:1.9; color:#b7c5d9; letter-spacing:.03em; }
+.goal b { color:#ffb454; font-weight:700; }
+.goal .hint {
+  margin-top:10px; font-size:12px; line-height:1.8; color:#8496b0;
+  border-left:3px solid rgba(255,180,84,.6); padding-left:10px;
+}
+.steps-wrap { display:flex; flex-direction:column; gap:10px; }
+.steps-head { display:flex; align-items:center; justify-content:space-between; }
+.sec-title {
+  font-size:11.5px; letter-spacing:.4em; font-weight:700; color:#7fb2e0;
+}
+.sec-title::before { content:'▮ '; color:#ffb454; letter-spacing:0; }
+.mini-btns { display:flex; gap:6px; }
+.mini {
+  font-family:inherit; font-size:11px; letter-spacing:.12em; font-weight:600;
+  padding:6px 12px; cursor:pointer; color:#8496b0;
+  background:transparent; border:1px solid rgba(77,126,168,.45);
+  clip-path:polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+}
+.mini:hover { color:#e8eef7; border-color:rgba(255,180,84,.6); }
+.mini.active { color:#0b0e13; background:#7fb2e0; border-color:#a8cef0; }
+.steps { display:flex; gap:8px; flex-wrap:wrap; }
+.step {
+  min-width:54px; text-align:center; padding:12px 14px;
+  font-family:Consolas,monospace; font-size:15px; font-weight:700; letter-spacing:.05em;
+  color:#8fa5c2; background:#161d28; border:1px solid rgba(77,126,168,.4);
+  clip-path:polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+}
+.step.done { color:#6fd6b8; border-color:rgba(111,214,184,.5); background:rgba(111,214,184,.08); }
+.step.current {
+  color:#0b0e13; background:#ffb454; border-color:#ffd9a0; font-weight:700;
+  box-shadow:0 0 22px rgba(255,180,84,.4);
+}
+.keyhint {
+  font-size:12.5px; letter-spacing:.06em; color:#ffcf8a; padding:11px 14px;
+  background:rgba(255,180,84,.06); border:1px solid rgba(255,180,84,.35);
+}
+.keyhint b {
+  font-family:Consolas,monospace; color:#0b0e13; background:#ffb454;
+  padding:2px 8px; margin:0 2px; font-weight:700;
+}
+.keyhint::before { content:'> '; color:#4d7ea8; font-family:Consolas,monospace; }
+.tip { font-size:11.5px; letter-spacing:.08em; color:#5d6f8a; }
+.tip b { color:#8fb2d8; font-family:Consolas,monospace; }
+.message {
+  min-height:38px; display:flex; align-items:center; padding:10px 14px;
+  font-size:13px; letter-spacing:.05em;
+}
+.message.error {
+  color:#ff9d7a; background:rgba(255,105,60,.10);
+  border:1px solid rgba(255,105,60,.5);
+}
+.message.error::before { content:'⚠ ERROR // '; font-family:Consolas,monospace; font-size:11px; letter-spacing:.2em; color:#ff6a3d; }
+.tut-footer { margin-top:auto; }
+.actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.actions button {
+  padding:13px 10px; cursor:pointer; font-family:inherit; font-size:13px;
+  letter-spacing:.18em; font-weight:700; color:#b7c5d9;
+  background:#18202c; border:1px solid rgba(77,126,168,.5);
+  clip-path:polygon(9px 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%, 0 9px);
+}
+.actions button:hover {
+  color:#0b0e13; background:#7fb2e0; border-color:#a8cef0;
+}
+.actions button:nth-child(2) {
+  color:#0b0e13; background:#ffb454; border-color:#ffd9a0;
+  box-shadow:0 0 20px rgba(255,180,84,.3);
+}
+.actions button:nth-child(2):hover { background:#ffd9a0; }
+
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="viewport">
+    <div class="vp-grid"></div>
+    <div class="vp-hint">3D 魔方视口<br><small>本稿只重设计右侧教学侧栏</small></div>
+    <button class="reset-view">⟲ 回正视角</button>
+    <div class="panel-ghost">
+      <span></span><span></span><span></span><span></span><span></span><span></span>
+      <em>打乱</em><em>还原</em><em>重置</em>
+    </div>
+  </div>
+  <aside class="tut">
+    <header class="tut-head">
+      <div class="overline">SYS:READY // MODE:TUTORIAL // 07 STAGES</div>
+      <div class="tut-title">层先法教学</div>
+      <nav class="stages">
+        <div class="stage done"><i></i><span>阶段1 顶层白色十字</span></div>
+        <div class="stage active"><i></i><span>阶段2 复原白色角块</span></div>
+        <div class="stage"><i></i><span>阶段3 中层棱块</span></div>
+        <div class="stage"><i></i><span>阶段4 顶面十字</span></div>
+        <div class="stage"><i></i><span>阶段5 顶面全黄</span></div>
+        <div class="stage"><i></i><span>阶段6 顶角归位</span></div>
+        <div class="stage"><i></i><span>阶段7 顶棱归位</span></div>
+      </nav>
+      <div class="lessons">
+        <button class="lesson active">白色朝右（1 遍）</button>
+        <button class="lesson">白色朝下（3 遍）</button>
+        <button class="lesson">白色朝前（5 遍）</button>
+      </div>
+    </header>
+    <section class="goal">
+      <div class="goal-label">本关目标</div>
+      <p>把 4 个白色角块归位，完成整个白色层。口诀：目标白角转到槽位正下方，反复做 <b>U R U' R'</b>（上勾下回）。</p>
+      <div class="hint">白色贴纸朝右时，在槽位正下方做 1 遍 U R U' R' 即可入槽。</div>
+    </section>
+    <section class="steps-wrap">
+      <div class="steps-head">
+        <span class="sec-title">公式步骤</span>
+        <div class="mini-btns">
+          <button class="mini active">聚焦本步</button>
+          <button class="mini">显示全色</button>
+        </div>
+      </div>
+      <div class="steps">
+        <span class="step done">✓ U</span>
+        <span class="step current">R</span>
+        <span class="step">U'</span>
+        <span class="step">R'</span>
+      </div>
+      <div class="keyhint">右面顺时针 90° · 按 <b>Shift+R</b> / 点 R</div>
+      <div class="tip">换手观察：<b>x</b> / <b>y</b> / <b>z</b> 整体翻转（Shift 反向）</div>
+    </section>
+    <div class="message error">期望 R'，你执行了 U</div>
+    <footer class="tut-footer">
+      <div class="actions">
+        <button>单步提示</button>
+        <button>自动演示</button>
+        <button>撤销上一步</button>
+        <button>重置本关</button>
+      </div>
+    </footer>
+  </aside>
+</div>
+</body>
