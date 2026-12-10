@@ -122,6 +122,8 @@ function _layoutInsets() {
   // 偏移量 h/2-cy：把世界原点放到 cy 处，画面整体上移，但 FOV 不变
   camera.setViewOffset(w, h, 0, h / 2 - cy, w, h);
   camera.updateProjectionMatrix();
+  // 悬浮按钮要躲开底部控制面板，把面板高度同步给 CSS
+  document.documentElement.style.setProperty('--panel-h', `${panelH}px`);
   return { w, h, panelH, topInset };
 }
 
@@ -183,6 +185,9 @@ fitCameraToView();
 // 手动操作过视角就不再自动改距离，避免缩放到一半被拉回去
 controls.addEventListener('start', () => { viewAdjusted = true; });
 
+// 回正视角悬浮按钮（魔方区右下角）
+document.getElementById('btn-reset-view')?.addEventListener('click', resetView);
+
 /* ─── 窗口调整 ─── */
 function onResize() {
   const w = container.clientWidth;
@@ -216,7 +221,9 @@ function updateUI() {
 
 /* ─── 回正视角 ─── */
 function resetView() {
-  cube.resetOrientation();
+  // 「标准朝向」是相对当前关卡的：阶段 1-2 的标准朝向就是白面朝上
+  const wantFlip = mode === 'tutorial' && !!engine.lesson?.flip;
+  cube.setViewFlip(wantFlip, 320);
   viewAdjusted = false;
   const box = _layoutInsets();
   _computeFit(box);
@@ -238,7 +245,6 @@ const engine = new TutorialEngine(cube);
 createTutorialUI({
   engine,
   root: document.getElementById('tutorial-sidebar'),
-  onResetView: resetView,
 });
 
 let mode = 'free'; // 'free' | 'tutorial'
@@ -313,7 +319,8 @@ document.addEventListener('keydown', async (e) => {
   const binding = FACE_KEYS[e.key];
   if (binding) {
     e.preventDefault();
-    await cube.doMove(binding.face, binding.dir);
+    // 按键跟视角走：整体翻面后，「上面」始终是屏幕上的顶面
+    await cube.doMove(cube.viewFaceToModel(binding.face), binding.dir);
     updateUI();
     return;
   }
@@ -326,6 +333,11 @@ document.addEventListener('keydown', async (e) => {
   if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && mode === 'free') {
     e.preventDefault();
     await onSolve();
+    return;
+  }
+  if (e.key === '0' && !e.ctrlKey && !e.metaKey) {
+    e.preventDefault();
+    resetView();
     return;
   }
   if (e.key === 'Escape') {
@@ -345,7 +357,7 @@ document.querySelectorAll('[data-rot]').forEach(btn => {
 // 面旋转按钮
 document.querySelectorAll('[data-face]').forEach(btn => {
   btn.addEventListener('click', async () => {
-    const face = btn.dataset.face;
+    const face = cube.viewFaceToModel(btn.dataset.face);
     const dir  = parseInt(btn.dataset.dir ?? '1', 10);
     await cube.doMove(face, dir);
     updateUI();

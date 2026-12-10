@@ -6,9 +6,9 @@
  */
 
 import { LESSONS } from './lessons.js';
-import { keyHint } from './engine.js';
+import { keyHint, viewFaceOf } from './engine.js';
 
-export function createTutorialUI({ engine, root, onResetView }) {
+export function createTutorialUI({ engine, root }) {
   root.innerHTML = `
     <div class="tut-head">
       <div class="tut-title">层先法教学</div>
@@ -45,7 +45,6 @@ export function createTutorialUI({ engine, root, onResetView }) {
         <button class="tut-btn" data-act="demo-all" data-el="demoAllBtn">自动演示</button>
         <button class="tut-btn" data-act="undo" data-el="undoBtn">撤销上一步</button>
         <button class="tut-btn" data-act="reset">重置本关</button>
-        <button class="tut-btn" data-act="reset-view">回正视角</button>
       </div>
     </div>
   `;
@@ -111,10 +110,12 @@ export function createTutorialUI({ engine, root, onResetView }) {
         }
         const mark = i < engine.tokenIndex ? '✓ ' : '';
         const half = (i === engine.tokenIndex && engine.turnProgress === 1) ? '（½）' : '';
-        return `<span class="${cls}">${mark}${t.text}${half}</span>`;
+        return `<span class="${cls}">${mark}${engine.tokenText(t)}${half}</span>`;
       }).join('');
       const tok = engine.currentToken;
-      els.keyhint.textContent = tok ? keyHint(tok) : '';
+      els.keyhint.textContent = tok
+        ? keyHint(tok, viewFaceOf(engine.cube, tok.modelFace))
+        : '';
     }
 
     // 提示 / 错误信息（通关时由底部横幅展示，不再重复）
@@ -166,9 +167,6 @@ export function createTutorialUI({ engine, root, onResetView }) {
       case 'reset':
         engine.stopDemo();
         engine.resetLesson();
-        break;
-      case 'reset-view':
-        onResetView?.();
         break;
       case 'retry':
         engine.resetLesson();

@@ -26,7 +26,7 @@ magiccube/
     │   ├── lbl.js       # 纯逻辑层先法求解器（不依赖 Three.js，可 Node 测试）
     │   └── selftest.js  # 求解器自检（控制台）
     └── tutorial/
-        ├── lessons.js   # 七阶段 14 关课程与公式配置
+        ├── lessons.js   # 七阶段 15 关课程与公式配置
         ├── engine.js    # 教学状态机（步进校验 / 撤销 / 演示）
         ├── ui.js        # 教学侧栏 UI
         └── verify.js    # 公式自检脚本
@@ -49,6 +49,7 @@ magiccube/
 | `root` | 承载全部小方块的 `THREE.Group`；整体翻转只转它，块自身坐标不变 |
 | `rotateView(axis, dir, dur)` | 像换手一样整体翻转 90°（`x`/`y`/`z`），连按排队、不丢 |
 | `resetOrientation(dur)` | 转到标准观察角度 |
+| `setViewFlip(on, dur)` | **绝对**设成「白面朝上」或标准朝向（不做叠加，连续进关不累积） |
 | `exportState()` | 导出 20 个可动块的位置与朝向，喂给求解器 |
 | `whenIdle()` | 等动作队列跑完（求解前先让打乱动画落地） |
 | `setColorScheme(name)` | 切换配色 `free`（白顶）/ `tutorial`（白底黄顶），保留当前状态 |
@@ -96,7 +97,9 @@ magiccube/
 
 解耦的教学模块，只依赖 `RubiksCube` 公开接口：
 
-- **`lessons.js`** — 纯数据：7 阶段 14 关的 `setupMoves`/`guideMoves`（Singmaster 字符串）、口诀、遮罩谓词（`MASKS`：cross / firstLayer / firstTwoLayers / topYellow / full）。约定：引导关 `guideMoves` 为 `setupMoves` 的逆序逆向（setup+guide = 恒等，改公式后必须跑 verify）。
+- **`lessons.js`** — 纯数据：7 阶段 15 关的 `setupMoves`/`guideMoves`（Singmaster 字符串）、口诀、遮罩谓词（`MASKS`：cross / firstLayer / firstTwoLayers / topYellow / full）。约定：引导关 `guideMoves` 为 `setupMoves` 的逆序逆向（setup+guide = 恒等，改公式后必须跑 verify，并跑 `node src/tutorial/test.engine.mjs` 与 `test.drag.mjs`）。
+  **阶段 1-2（`flip: true`）按"白面朝上"教法**：公式写在顶面视角（U = 屏幕顶面），进关时 `cube.setViewFlip(true)` 整体翻面，
+  做完白色层再翻回去就是底层；公式/建题经 `_map`（视角面名 -> 模型面名）换算，用户手动翻面只改显示与按键、不改公式含义。
 - **`engine.js`** — `TutorialEngine` 状态机：公式解析（`R2` 单胶囊 `turns:2`）、步进校验（180° 半完成态：任意向起手 / 同向完成 / 反向退回）、走错红字 + 撤销（快照回滚）、`isSolved` 兜底通关、goal 关判定（`isWhiteCrossSolved`）、单步/自动演示（450ms，`source:'system'`）、localStorage 进度（`magiccube.lbl.progress`）。
 - **`ui.js`** — 右侧栏渲染与事件桥接（阶段/子关导航、遮罩开关、公式胶囊、键位提示、工具栏、通关条）。
 - **`verify.js`** — 公式自检：控制台 `import('./src/tutorial/verify.js').then(m => m.run())`，逐关验证 setup+guide 位姿恒等（误差 < 1e-4）。
@@ -116,7 +119,10 @@ magiccube/
 **改动这里必须跑回归**：
 
 ```bash
-node src/solver/test.node.mjs 300   # 纯模型随机打乱回归（必须 0 失败）
+node src/solver/test.node.mjs 300     # 纯模型随机打乱回归（必须 0 失败）
+npm i three --no-save                # 教学回归依赖 three（首次）
+node src/tutorial/test.engine.mjs    # 15 关端到端：建题→按键走公式→必须通关
+node src/tutorial/test.drag.mjs      # 15 关模拟鼠标拖拽（含一次拖 180°）
 ```
 
 浏览器里还有 `import('./src/solver/selftest.js').then(m => m.run())`，
@@ -130,12 +136,13 @@ node src/solver/test.node.mjs 300   # 纯模型随机打乱回归（必须 0 失
 - 大写键 = 顺时针（同名按钮），小写键 = 逆时针；180° 步（如 `R2`）接受任意方向起手，同向第二下完成
 - `s`/`Enter` 仅自由模式；`Esc` 两种模式都可跳过剩余动画
 - `x`/`y`/`z` 整体翻转两种模式都能用（只换观察角度，不影响教学判定）
-- 教学模式隐藏打乱/还原/重置按钮；【回正视角】平滑回 `(6.0, 4.3, 6.9)`
+- 教学模式隐藏打乱/还原/重置按钮；【回正视角】悬浮在魔方区右下角（`#btn-reset-view`，快捷键 `0`），平滑回到本关标准朝向并重新取景
 
 ### `index.html` — UI 布局
 
 控制面板（固定底部）包含：
 - 面操作按钮（12 个：6 个面 × 顺时针/逆时针）
+- 回正视角悬浮按钮（`#btn-reset-view`，在 canvas 容器右下角、躲开底部面板）
 - 整体翻转按钮（6 个：x/y/z × 正反，只转 `root` 不动状态）
 - 打乱步数输入框
 - 打乱 / 还原 / 重置按钮
@@ -154,6 +161,7 @@ node src/solver/test.node.mjs 300   # 纯模型随机打乱回归（必须 0 失
 | `s` | 打乱（仅自由模式） |
 | `x` / `X` | 整体绕 x 轴翻转（同 R / R'），`y`、`z` 同理 |
 | `Enter` | 还原（仅自由模式） |
+| `0` | 回正视角（恢复本关标准朝向 + 自动取景） |
 
 ## 运行方式
 
@@ -210,7 +218,7 @@ controls.maxDistance = 12;
 
 - 还原默认走 `src/solver/lbl.js` 的层先法求解器，**任意合法局面都能解**，但不是最优解（约 190 步）；`cube.solve()` 的"反转历史"仍在，仅作求解失败时的兜底
 - 不支持中间层旋转（M/E/S）—— 始终单层操作
-- 单次拖拽手势最多旋转 90°（转 180° 需拖两次）
+- 单次拖拽手势吸附到最近的 90° 倍数（最多 180°，一次拖半圈即 F2/U2/R2）；不足 30° 回弹。180° 手势按两个 90° 原子上报（`onMoveComplete` 触发两次），与拖两次完全等价
 - 不支持触摸拖动旋转面（仅 OrbitControls 操控视角）
 
 ## 开发原则

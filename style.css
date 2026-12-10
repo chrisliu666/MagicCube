@@ -126,6 +126,34 @@ html, body {
   color: #fff;
 }
 
+/* 回正视角：悬浮在魔方区右下角（躲开底部控制面板） */
+#btn-reset-view {
+  position: absolute;
+  right: 18px;
+  bottom: calc(var(--panel-h, 150px) + 14px);
+  z-index: 15;
+  padding: 10px 18px;
+  border: 1px solid rgba(15, 15, 30, 0.18);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #1f2430;
+  font-size: 14px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  box-shadow: 0 2px 10px rgba(15, 15, 30, 0.14);
+  transition: transform 0.12s, background 0.12s;
+}
+
+#btn-reset-view:hover {
+  background: #fff;
+  transform: translateY(-1px);
+}
+
+#btn-reset-view:active {
+  transform: scale(0.96);
+}
+
 /* 整体翻转按钮（中性色，区别于六色面按钮） */
 .flip-btn {
   display: inline-flex;

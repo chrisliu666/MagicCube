@@ -46,8 +46,11 @@ export async function run(hooks) {
       results.push({ id: lesson.id, title: lesson.title, check: 'goal 关（不适用）', ok: null });
       continue;
     }
-    const setup = parseAlg(lesson.setupMoves).atoms;
-    const guide = parseAlg(lesson.guideMoves).atoms;
+    // 阶段 1-2 的公式写在「白面朝上」视角里，先翻面再按当前朝向换算成模型面
+    await cube.setViewFlip(!!lesson.flip, 0);
+    const map = (f) => cube.viewFaceToModel(f);
+    const setup = parseAlg(lesson.setupMoves).atoms.map(m => ({ face: map(m.face), dir: m.dir }));
+    const guide = parseAlg(lesson.guideMoves).atoms.map(m => ({ face: map(m.face), dir: m.dir }));
 
     await cube.applyMovesInstant(setup);
     for (const m of guide) {
@@ -63,6 +66,7 @@ export async function run(hooks) {
   }
 
   // 复位到复原态
+  await cube.resetOrientation(0);
   await cube.applyMovesInstant([]);
 
   const failed = results.filter(r => r.ok === false);

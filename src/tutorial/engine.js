@@ -31,8 +31,8 @@ export function parseAlg(str) {
     if (prime && double) throw new Error(`非法公式步：${raw}`);
     const dir = prime ? -1 : 1;
     const turns = double ? 2 : 1;
-    tokens.push({ text: raw, face, dir, turns });
-    for (let i = 0; i < turns; i++) atoms.push({ face, dir });
+    tokens.push({ text: raw, face, dir, turns, modelFace: face });
+    for (let i = 0; i < turns; i++) atoms.push({ face, dir, modelFace: face });
   }
   return { tokens, atoms };
 }
@@ -89,18 +89,29 @@ export function isWhiteCrossSolved(cube) {
 /* ─── 文案工具 ─── */
 
 export const FACE_CN = { R: '右面', L: '左面', U: '上面', D: '下面', F: '前面', B: '后面' };
+const FACE_ORDER = ['R', 'L', 'U', 'D', 'F', 'B'];
 
 /** 展示步文本：dir=1 → R，dir=-1 → R' */
 export function fmtMove(face, dir) {
   return dir === 1 ? face : `${face}'`;
 }
 
-/** 当前步的中文动作 + 键位提示（键位约定：大写=顺时针，小写=逆时针） */
-export function keyHint(token) {
-  const { face, dir, turns } = token;
+/** 模型面名 -> 当前视角下的面名（给用户看/给键位用） */
+export function viewFaceOf(cube, modelFace) {
+  return cube?.modelFaceToView ? cube.modelFaceToView(modelFace) : modelFace;
+}
+
+/**
+ * 当前步的中文动作 + 键位提示（键位约定：大写=顺时针，小写=逆时针）。
+ * @param {object} token
+ * @param {string} [viewFace] 当前视角下的面名（用户翻面后按键位置会变，由调用方传入）
+ */
+export function keyHint(token, viewFace) {
+  const { dir, turns } = token;
+  const face = viewFace || token.face;
   const cn = FACE_CN[face];
   if (turns === 2) {
-    return `${cn}转 180° · 先转一个 90°（顺/逆均可，按 Shift+${face} 或 ${face.toLowerCase()}），再同向转 90°`;
+    return `${cn}转 180° · 鼠标一次拖半圈即可（或分两次 90°：按 Shift+${face} / ${face.toLowerCase()}）`;
   }
   return dir === 1
     ? `${cn}顺时针 90° · 按 Shift+${face} / 点 ${face}`
@@ -180,6 +191,12 @@ export class TutorialEngine {
     return this.lesson.mode === 'goal';
   }
 
+  /** 公式步在「当前视角」下的写法（用户手动翻面后显示也随之变） */
+  tokenText(tok) {
+    const f = viewFaceOf(this.cube, tok.modelFace);
+    return tok.turns === 2 ? `${f}2` : fmtMove(f, tok.dir);
+  }
+
   /** 当前待做展示步 */
   get currentToken() {
     return this.tokens[this.tokenIndex] ?? null;
@@ -206,7 +223,20 @@ export class TutorialEngine {
     this.cube.setInteractionLocked(true);
     try {
       const lesson = this.lesson;
+
+      // 阶段 1-2 采用「白面朝上」教法：先把魔方整体翻过来再建题，
+      // 这样学生做的是顶面（看得见），做完翻回去就是底层。
+      await this.cube.setViewFlip(!!lesson.flip, 0);
+
+      // 快照本关的「视角面名 -> 模型面名」，公式与建题都按它换算；
+      // 之后用户手动翻面不影响本关公式的含义
+      this._map = {};
+      for (const f of FACE_ORDER) this._map[f] = this.cube.viewFaceToModel(f);
+      const toModel = (face) => this._map[face] || face;
+
       const { tokens, atoms } = parseAlg(lesson.guideMoves ?? '');
+      for (const t of tokens) t.modelFace = toModel(t.face);
+      for (const a of atoms) a.modelFace = toModel(a.face);
       this.tokens = tokens;
       this.atoms = atoms;
       this.tokenIndex = 0;
@@ -217,7 +247,10 @@ export class TutorialEngine {
       this.completed = false;
       this.message = null;
 
-      const setup = parseAlg(lesson.setupMoves).atoms;
+      const setup = parseAlg(lesson.setupMoves).atoms.map(m => ({
+        face: toModel(m.face),
+        dir: m.dir,
+      }));
       await this.cube.applyMovesInstant(setup);
       this.cube.setStickerMask(this.showFullColor ? null : MASKS[lesson.mask]);
     } finally {
@@ -305,13 +338,13 @@ export class TutorialEngine {
       if (top.face === face && top.dir === -dir) {
         this.errors.pop();
         push('undo');
-        this.message = { type: 'info', text: `已撤销 ${fmtMove(face, dir)}` };
+        this.message = { type: 'info', text: `已撤销 ${fmtMove(viewFaceOf(this.cube, face), dir)}` };
       } else {
         this.errors.push({ face, dir });
         push('error');
         this.message = {
           type: 'error',
-          text: `请先撤销错误步（点【撤销上一步】），你执行了 ${fmtMove(face, dir)}`,
+          text: `请先撤销错误步（点【撤销上一步】），你执行了 ${fmtMove(viewFaceOf(this.cube, face), dir)}`,
         };
       }
       this._changed('move');
@@ -337,10 +370,13 @@ export class TutorialEngine {
       return;
     }
 
-    if (face !== tok.face) {
+    if (face !== tok.modelFace) {
       this.errors.push({ face, dir });
       push('error');
-      this.message = { type: 'error', text: `期望 ${tok.text}，你执行了 ${fmtMove(face, dir)}` };
+      this.message = {
+        type: 'error',
+        text: `期望 ${this.tokenText(tok)}，你执行了 ${fmtMove(viewFaceOf(this.cube, face), dir)}`,
+      };
       this._changed('move');
       return;
     }
@@ -352,7 +388,10 @@ export class TutorialEngine {
       } else {
         this.errors.push({ face, dir });
         push('error');
-        this.message = { type: 'error', text: `期望 ${tok.text}，你执行了 ${fmtMove(face, dir)}` };
+        this.message = {
+          type: 'error',
+          text: `期望 ${this.tokenText(tok)}，你执行了 ${fmtMove(viewFaceOf(this.cube, face), dir)}`,
+        };
         this._changed('move');
       }
       return;
@@ -476,7 +515,8 @@ export class TutorialEngine {
         const dir = tok.turns === 2 && this.turnProgress === 1 ? this.halfDir : tok.dir;
         for (let i = 0; i < turns; i++) {
           if (!this.demoing) break;
-          await this.cube.doMove(tok.face, dir, {
+          // 注意用 modelFace：tok.face 是视角面名，翻转关会转错面
+          await this.cube.doMove(tok.modelFace, dir, {
             source: 'system',
             record: false,
             duration: 450,

@@ -61,6 +61,13 @@ const FACE_DEFS = {
 
 const FACE_NAMES = Object.keys(FACE_DEFS); // ['R','L','U','D','F','B']
 
+/* ─── 六个面的世界法线（视角/模型面名换算用） ─── */
+const FACE_NORMALS = {
+  R: [1, 0, 0], L: [-1, 0, 0],
+  U: [0, 1, 0], D: [0, -1, 0],
+  F: [0, 0, 1], B: [0, 0, -1],
+};
+
 /* ─── 整体翻转用的世界轴 ─── */
 const VIEW_AXES = {
   x: new THREE.Vector3(1, 0, 0),
@@ -347,9 +354,20 @@ export class RubiksCube {
 
   /** 回到标准观察角度 */
   async resetOrientation(duration = 320) {
+    await this.setViewFlip(false, duration);
+  }
+
+  /**
+   * 直接把观察朝向设成「白面朝上」（绕 x 转 180°）或标准朝向。
+   * 与 rotateView 的区别：这是绝对朝向、不做叠加 —— 连续进两个翻转关不会转成 x4。
+   */
+  async setViewFlip(on, duration = 0) {
     this._viewQueue.length = 0;
     while (this._viewRotating) await new Promise(r => setTimeout(r, 16));
-    await this._rotateRootTo(new THREE.Quaternion(), duration);
+    const target = on
+      ? new THREE.Quaternion().setFromAxisAngle(VIEW_AXES.x, Math.PI)
+      : new THREE.Quaternion();
+    await this._rotateRootTo(target, duration);
   }
 
   _rotateRootTo(target, duration = 200) {
@@ -499,6 +517,41 @@ export class RubiksCube {
     return FACE_DEFS[face];
   }
 
+  /* ─── 视角面名 ↔ 模型面名 ───
+   * 整体翻转（root 旋转）后，观察者口中的「上面」可能对应模型里的 D 面。
+   * 这两个换算按 root 的当前朝向实时推导：把模型面法线转到世界系，落在哪个
+   * 世界轴上，那个世界轴对应的面名就是观察者看到的名字。
+   */
+  viewFaceToModel(viewFace) {
+    const target = FACE_NORMALS[viewFace];
+    if (!target) return viewFace;
+    const q = this.root.quaternion;
+    const v = new THREE.Vector3();
+    for (const face of FACE_NAMES) {
+      const n = FACE_NORMALS[face];
+      v.set(n[0], n[1], n[2]).applyQuaternion(q);
+      if (
+        Math.round(v.x) === target[0] &&
+        Math.round(v.y) === target[1] &&
+        Math.round(v.z) === target[2]
+      ) return face;
+    }
+    return viewFace;
+  }
+
+  /** 反向：模型面名在当前视角下叫什么 */
+  modelFaceToView(modelFace) {
+    const n = FACE_NORMALS[modelFace];
+    if (!n) return modelFace;
+    const v = new THREE.Vector3(n[0], n[1], n[2]).applyQuaternion(this.root.quaternion);
+    const t = [Math.round(v.x), Math.round(v.y), Math.round(v.z)];
+    for (const face of FACE_NAMES) {
+      const fn = FACE_NORMALS[face];
+      if (fn[0] === t[0] && fn[1] === t[1] && fn[2] === t[2]) return face;
+    }
+    return modelFace;
+  }
+
   /* ─── 拖拽：开始 ─── */
   /**
    * 在面上按下时调用，创建 pivot 并将该层小方块挂上去。
@@ -536,25 +589,27 @@ export class RubiksCube {
     drag.pivot.rotation[drag.axis] = angleRad;
   }
 
-  /* ─── 拖拽：结束（吸附到 ±90° + 记录历史） ─── */
+  /* ─── 拖拽：结束（吸附到 90° 倍数 + 记录历史） ─── */
   /**
-   * 鼠标松开时调用，吸附到最近的 90° 位置并拆回场景。
-   * 拖拽不足 30° 回弹取消；单次手势最多转 90°，保证历史与视觉一致。
+   * 鼠标松开时调用，吸附到最近的 90° 倍数（最多 ±180°）并拆回场景。
+   * 拖拽不足 30° 回弹取消。一次手势转 180° 是真人做 F2/U2/R2 的自然动作，
+   * 吸附 180° 时按两个 90° 原子上报（与两次拖拽等价，教学引擎的半完成态直接收尾）。
    * @param {object}  drag     startDrag 返回的句柄
    * @param {THREE.Object3D} [overlay]  高亮蒙版，在清理 pivot 前拆回场景
-   * @returns {{ snappedDir: number }}  旋转方向：1 顺 / -1 逆 / 0 取消
+   * @returns {{ snappedDir: number }}  旋转方向：1 顺 / -1 逆 / 0 取消（180° 时为该方向）
    */
   async endDrag(drag, overlay) {
     const currentAngle = drag.pivot.rotation[drag.axis];
     // 转到记法角度空间：dir = +1（顺时针）对应 -sign * axisAngle
     const moveAngle = -drag.sign * currentAngle;
 
-    let snapped;
-    if (Math.abs(moveAngle) < Math.PI / 6) {
-      snapped = 0;
-    } else {
-      snapped = moveAngle > 0 ? Math.PI / 2 : -Math.PI / 2;
+    // 吸附到最近的 90° 倍数：1 个或 2 个季度转；不足 30° 回弹
+    let quarters = Math.round(moveAngle / (Math.PI / 2));
+    if (quarters === 0) {
+      quarters = Math.abs(moveAngle) < Math.PI / 6 ? 0 : (moveAngle > 0 ? 1 : -1);
     }
+    quarters = Math.max(-2, Math.min(2, quarters));
+    const snapped = quarters * (Math.PI / 2);
 
     const targetAngle = -drag.sign * snapped;
 
@@ -587,8 +642,11 @@ export class RubiksCube {
 
     if (snapped !== 0) {
       const dir = snapped > 0 ? 1 : -1;
-      this.moveHistory.push({ face: drag.face, direction: dir });
-      this.onMoveComplete?.(drag.face, dir, 'user');
+      // 180° 手势 = 两个 90° 原子：历史与教学引擎都按原子记，和拖两次完全等价
+      for (let i = 0; i < Math.abs(quarters); i++) {
+        this.moveHistory.push({ face: drag.face, direction: dir });
+        this.onMoveComplete?.(drag.face, dir, 'user');
+      }
       this._releaseDrag();
       this.onUpdate?.();
       return { snappedDir: dir };

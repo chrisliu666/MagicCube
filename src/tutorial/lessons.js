@@ -29,12 +29,13 @@ export const MASKS = {
   topYellow: (p, key) => p.y !== 1 || key === 'up',
 };
 
-/* ─── 七阶段 · 十四子关 ─── */
+/* ─── 七阶段 · 十五子关 ─── */
 export const LESSONS = [
   {
     id: '1',
-    title: '底层十字',
-    goal: '把 4 条白色棱块摆到底面 D，白色朝下、侧面颜色与中心块对齐。',
+    title: '顶层白色十字',
+    flip: true,
+    goal: '先把魔方翻成白面朝上，再把 4 条白色棱块摆到顶面：白色朝上、侧面颜色与中心块对齐。',
     lessons: [
       {
         id: '1A',
@@ -42,50 +43,60 @@ export const LESSONS = [
         mode: 'goal',
         mask: 'cross',
         setupMoves: "F2 U R2 U' L2",
-        hint: '先观察顶层白色棱块，转动 U 让侧面颜色与中心块对齐，再用 F2 / R2 / L2 翻到底面 D。不限走法，拼出白色十字即过关。',
+        hint: '本关已自动把魔方翻成白面朝上。转动顶面让白棱的侧面颜色对准中心块，再把它转进顶面槽位。不限走法，拼出白色十字即过关。',
       },
       {
         id: '1B',
-        title: '原地翻棱',
+        title: '底层白棱送上顶面',
         mode: 'guided',
         mask: 'cross',
-        setupMoves: "F2 R U' R' F",
-        guideMoves: "F' R U R' F2",
-        hint: '白棱已在 DF 位但颜色翻反时，在不破坏另外 3 条白棱的前提下原地翻正。',
+        setupMoves: "U' F2",
+        guideMoves: "F2 U",
+        hint: `白棱躺在底层（白色朝下）时，做 F2 把它整条翻上顶面，再 U 对准它的槽位。`,
+      },
+      {
+        id: '1C',
+        title: '顶面翻转白棱扶正',
+        mode: 'guided',
+        mask: 'cross',
+        setupMoves: "R' F'",
+        guideMoves: "F R",
+        hint: '白棱已在顶面但白色朝侧面（翻转）时，做 F R：先把它推到中间层，再从侧面送回顶面，白色就朝上了。',
       },
     ],
   },
   {
     id: '2',
-    title: '复原底角',
-    goal: '把 4 个白色角块归位，完成整个底层。口诀：目标白角转到槽位正上方 UFR，反复做 R U R\' U\'（上勾下回）。',
+    title: '复原白色角块',
+    flip: true,
+    goal: `把 4 个白色角块归位，完成整个白色层。口诀：目标白角转到槽位正下方，反复做 U R U' R'（上勾下回）。`,
     lessons: [
       {
         id: '2A',
         title: '白色朝右（1 遍）',
         mode: 'guided',
         mask: 'firstLayer',
-        setupMoves: "U R U' R'",
-        guideMoves: "R U R' U'",
-        hint: '白色贴纸朝右时，在 UFR 位做 1 遍 R U R\' U\' 即可入槽。',
+        setupMoves: "R U R' U'",
+        guideMoves: "U R U' R'",
+        hint: `白色贴纸朝右时，在槽位正下方做 1 遍 U R U' R' 即可入槽。`,
       },
       {
         id: '2B',
-        title: '白色朝上（3 遍）',
+        title: '白色朝下（3 遍）',
         mode: 'guided',
         mask: 'firstLayer',
         setupMoves: "R U R' U' R U R' U' R U R' U'",
-        guideMoves: "R U R' U' R U R' U' R U R' U'",
-        hint: '白色贴纸朝上时，同一手法连续做 3 遍即可转正入槽。',
+        guideMoves: "U R U' R' U R U' R' U R U' R'",
+        hint: '白色贴纸朝下（朝着黄色面）时，同一手法连续做 3 遍即可转正入槽。',
       },
       {
         id: '2C',
         title: '白色朝前（5 遍）',
         mode: 'guided',
         mask: 'firstLayer',
-        setupMoves: "R U R' U'",
-        guideMoves: "R U R' U' R U R' U' R U R' U' R U R' U' R U R' U'",
-        hint: '白色贴纸朝前时，同一手法连续做 5 遍。老手捷径：U R U\' R\' 一遍到位——用捷径把魔方拼回也算过关。',
+        setupMoves: "R U R' U' R U R' U' R U R' U' R U R' U' R U R' U'",
+        guideMoves: "U R U' R' U R U' R' U R U' R' U R U' R' U R U' R'",
+        hint: `白色贴纸朝前时，同一手法连续做 5 遍。老手捷径：R U R' U' 一遍到位——用捷径把魔方拼回也算过关。`,
       },
     ],
   },
@@ -207,7 +218,7 @@ export const LESSONS = [
   },
 ];
 
-/** 展平为 14 个子关的一维列表（便于导航与自检） */
+/** 展平为 15 个子关的一维列表（便于导航与自检） */
 export const FLAT_LESSONS = LESSONS.flatMap(stage =>
-  stage.lessons.map(lesson => ({ ...lesson, stageId: stage.id, stageTitle: stage.title })),
+  stage.lessons.map(lesson => ({ ...lesson, stageId: stage.id, stageTitle: stage.title, flip: !!stage.flip })),
 );
