@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { STICKER_NORMALS } from '../cube.js';
 import { LESSONS, FLAT_LESSONS, MASKS } from './lessons.js';
+import { t } from '../i18n.js';
 
 /* ─── 公式解析 ─── */
 
@@ -88,7 +89,8 @@ export function isWhiteCrossSolved(cube) {
 
 /* ─── 文案工具 ─── */
 
-export const FACE_CN = { R: '右面', L: '左面', U: '上面', D: '下面', F: '前面', B: '后面' };
+/** 面名本地化（右面 / 右面 / Right face …） */
+export const faceName = (face) => t('face.' + face);
 const FACE_ORDER = ['R', 'L', 'U', 'D', 'F', 'B'];
 
 /** 展示步文本：dir=1 → R，dir=-1 → R' */
@@ -109,13 +111,9 @@ export function viewFaceOf(cube, modelFace) {
 export function keyHint(token, viewFace) {
   const { dir, turns } = token;
   const face = viewFace || token.face;
-  const cn = FACE_CN[face];
-  if (turns === 2) {
-    return `${cn}转 180° · 鼠标一次拖半圈即可（或分两次 90°：按 Shift+${face} / ${face.toLowerCase()}）`;
-  }
-  return dir === 1
-    ? `${cn}顺时针 90° · 按 Shift+${face} / 点 ${face}`
-    : `${cn}逆时针 90° · 按 ${face.toLowerCase()} / 点 ${face}'`;
+  const vars = { face: t('face.' + face), F: face, f: face.toLowerCase() };
+  if (turns === 2) return t('hint.dbl', vars);
+  return dir === 1 ? t('hint.cw', vars) : t('hint.ccw', vars);
 }
 
 /* ─── 进度持久化 ─── */
@@ -338,13 +336,14 @@ export class TutorialEngine {
       if (top.face === face && top.dir === -dir) {
         this.errors.pop();
         push('undo');
-        this.message = { type: 'info', text: `已撤销 ${fmtMove(viewFaceOf(this.cube, face), dir)}` };
+        this.message = { type: 'info', key: 'msg.undo', vars: { mv: fmtMove(viewFaceOf(this.cube, face), dir) } };
       } else {
         this.errors.push({ face, dir });
         push('error');
         this.message = {
           type: 'error',
-          text: `请先撤销错误步（点【撤销上一步】），你执行了 ${fmtMove(viewFaceOf(this.cube, face), dir)}`,
+          key: 'msg.needUndo',
+          vars: { mv: fmtMove(viewFaceOf(this.cube, face), dir) },
         };
       }
       this._changed('move');
@@ -375,7 +374,8 @@ export class TutorialEngine {
       push('error');
       this.message = {
         type: 'error',
-        text: `期望 ${this.tokenText(tok)}，你执行了 ${fmtMove(viewFaceOf(this.cube, face), dir)}`,
+        key: 'msg.expect',
+        vars: { want: this.tokenText(tok), got: fmtMove(viewFaceOf(this.cube, face), dir) },
       };
       this._changed('move');
       return;
@@ -390,7 +390,8 @@ export class TutorialEngine {
         push('error');
         this.message = {
           type: 'error',
-          text: `期望 ${this.tokenText(tok)}，你执行了 ${fmtMove(viewFaceOf(this.cube, face), dir)}`,
+          key: 'msg.expect',
+          vars: { want: this.tokenText(tok), got: fmtMove(viewFaceOf(this.cube, face), dir) },
         };
         this._changed('move');
       }
@@ -402,7 +403,7 @@ export class TutorialEngine {
       push('half');
       this.turnProgress = 1;
       this.halfDir = dir;
-      this.message = { type: 'info', text: `再同向转 90° 完成 ${tok.text}` };
+      this.message = { type: 'info', key: 'msg.half', vars: { tok: this.tokenText(tok) } };
       this._changed('move');
       return;
     }
@@ -417,7 +418,7 @@ export class TutorialEngine {
     push('cancel');
     this.turnProgress = 0;
     this.halfDir = 0;
-    this.message = { type: 'info', text: `${tok.text} 已退回未开始，可重新做` };
+    this.message = { type: 'info', key: 'msg.halfCancel', vars: { tok: this.tokenText(tok) } };
     this._changed('move');
   }
 
@@ -433,7 +434,7 @@ export class TutorialEngine {
 
   _win() {
     this.completed = true;
-    this.message = { type: 'win', text: '本关完成！' };
+    this.message = { type: 'win', key: 'ui.win' };
     this.progress.add(this.lesson.id);
     saveProgress(this.progress);
     this._changed('win');
@@ -463,7 +464,7 @@ export class TutorialEngine {
     this.turnProgress = last.turnProgress;
     this.halfDir = last.halfDir;
     this.errors = last.errors.map(e => ({ ...e }));
-    this.message = { type: 'info', text: `已撤销 ${fmtMove(last.face, last.dir)}` };
+    this.message = { type: 'info', key: 'msg.undo', vars: { mv: fmtMove(viewFaceOf(this.cube, last.face), last.dir) } };
     this._changed('undo');
   }
 
@@ -505,7 +506,7 @@ export class TutorialEngine {
   async _runDemo(all) {
     this.demoing = true;
     this.cube.setInteractionLocked(true);
-    this.message = { type: 'info', text: '演示中…（再点【自动演示】可停止）' };
+    this.message = { type: 'info', key: 'msg.demoing' };
     this._changed('demo');
     try {
       while (this.demoing && this.currentToken) {

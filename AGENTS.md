@@ -22,6 +22,7 @@ magiccube/
 └── src/
     ├── cube.js          # 魔方核心模型（队列 / 配色方案 / 遮罩 / 建题 / 整体翻转）
     ├── main.js          # 应用入口 / 场景 / 模式切换 / UI 绑定
+    ├── i18n.js          # 三语字典（简体 / 繁體 / English）、t() 查词、语言切换
     ├── solver/
     │   ├── lbl.js       # 纯逻辑层先法求解器（不依赖 Three.js，可 Node 测试）
     │   └── selftest.js  # 求解器自检（控制台）
@@ -93,6 +94,15 @@ magiccube/
 - 补光 (-4, 1, -3) 强度 1.2
 - 底光 (0, -5, 0) 强度 1.0（照亮黄面 D）
 
+### `src/i18n.js` — 三语字典（简体 / 繁體 / English）
+
+- `t(key, vars)` 查词（`{var}` 插值）；`setLocale` / `applyI18n` 切换与静态刷新；localStorage `magiccube.locale` 持久化。
+- 界面静态文案：HTML/模板里挂 `data-i18n="key"`（另有 `data-i18n-title`）。
+- 课程文本键：`stage.{id}.title/.goal`、`lesson.{id}.title/.hint` —— **zh-CN 直接读 lessons.js（单一事实源）**，
+  zh-TW / en 在 i18n.js 里给译文，缺译回退 zh-CN。改课程文案改 lessons.js，加翻译加 i18n.js。
+- 引擎消息统一 `{type, key, vars}`（不存 text），ui.js 渲染时查词 —— 切语言立即生效。
+- 语言下拉 `#lang-select` 在模式栏里，HUD 风格与教学侧栏一致。
+
 ### `src/tutorial/` — 层先法教学模式
 
 解耦的教学模块，只依赖 `RubiksCube` 公开接口：
@@ -139,6 +149,10 @@ node src/tutorial/test.drag.mjs      # 15 关模拟鼠标拖拽（含一次拖 1
 - 教学模式隐藏打乱/还原/重置按钮；【回正视角】悬浮在魔方区右下角（`#btn-reset-view`，快捷键 `0`），平滑回到本关标准朝向并重新取景
 
 ### `index.html` — UI 布局
+
+顶部模式栏包含：
+- 自由模式 / 层先法教学 切换按钮
+- 语言下拉 `#lang-select`（简体中文 / 繁體中文 / English，`data-i18n` 钩子配合 `applyI18n()` 刷新）
 
 控制面板（固定底部）包含：
 - 面操作按钮（12 个：6 个面 × 顺时针/逆时针）

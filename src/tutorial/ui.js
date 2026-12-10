@@ -7,12 +7,13 @@
 
 import { LESSONS } from './lessons.js';
 import { keyHint, viewFaceOf } from './engine.js';
+import { t, applyI18n } from '../i18n.js';
 
 export function createTutorialUI({ engine, root }) {
   root.innerHTML = `
     <div class="tut-sysline" data-el="sysline"></div>
     <div class="tut-head">
-      <div class="tut-title">层先法教学</div>
+      <div class="tut-title" data-i18n="ui.tutorialTitle">层先法教学</div>
       <div class="tut-stages" data-el="stages"></div>
       <div class="tut-lessons" data-el="lessons"></div>
     </div>
@@ -22,30 +23,30 @@ export function createTutorialUI({ engine, root }) {
     </div>
     <div class="tut-steps-wrap">
       <div class="tut-steps-head">
-        <div class="tut-steps-title">公式步骤</div>
+        <div class="tut-steps-title" data-i18n="ui.formulaSteps">公式步骤</div>
         <div class="tut-mask">
-          <button class="tut-btn mini" data-act="mask-focus">聚焦本步</button>
-          <button class="tut-btn mini" data-act="mask-full">显示全色</button>
+          <button class="tut-btn mini" data-act="mask-focus" data-i18n="ui.focusStep">聚焦本步</button>
+          <button class="tut-btn mini" data-act="mask-full" data-i18n="ui.showFull">显示全色</button>
         </div>
       </div>
       <div class="tut-steps" data-el="steps"></div>
     </div>
     <div class="tut-keyhint" data-el="keyhint"></div>
-    <div class="tut-tip">换手观察：<b>x</b> / <b>y</b> / <b>z</b> 整体翻转（Shift 反向）</div>
+    <div class="tut-tip" data-el="tip"></div>
     <div class="tut-message" data-el="message"></div>
     <div class="tut-footer">
       <div class="tut-win" data-el="win" hidden>
-        <span class="tut-win-text">本关完成！</span>
+        <span class="tut-win-text" data-i18n="ui.win">本关完成！</span>
         <span class="tut-win-actions">
-          <button class="tut-btn mini" data-act="retry">再练一次</button>
-          <button class="tut-btn mini primary" data-act="next">下一关</button>
+          <button class="tut-btn mini" data-act="retry" data-i18n="ui.retry">再练一次</button>
+          <button class="tut-btn mini primary" data-act="next" data-i18n="ui.next">下一关</button>
         </span>
       </div>
       <div class="tut-actions">
-        <button class="tut-btn" data-act="demo-step" data-el="demoStepBtn">单步提示</button>
-        <button class="tut-btn" data-act="demo-all" data-el="demoAllBtn">自动演示</button>
-        <button class="tut-btn" data-act="undo" data-el="undoBtn">撤销上一步</button>
-        <button class="tut-btn" data-act="reset">重置本关</button>
+        <button class="tut-btn" data-act="demo-step" data-el="demoStepBtn" data-i18n="ui.demoStep">单步提示</button>
+        <button class="tut-btn" data-act="demo-all" data-el="demoAllBtn" data-i18n="ui.demoAll">自动演示</button>
+        <button class="tut-btn" data-act="undo" data-el="undoBtn" data-i18n="ui.undo">撤销上一步</button>
+        <button class="tut-btn" data-act="reset" data-i18n="ui.resetLesson">重置本关</button>
       </div>
     </div>
   `;
@@ -59,6 +60,7 @@ export function createTutorialUI({ engine, root }) {
     hint: $('hint'),
     steps: $('steps'),
     keyhint: $('keyhint'),
+    tip: $('tip'),
     message: $('message'),
     win: $('win'),
     demoStepBtn: $('demoStepBtn'),
@@ -73,6 +75,7 @@ export function createTutorialUI({ engine, root }) {
     String(text).replace(/(?<![A-Za-z0-9])([RLUDFB](?:2|')?)(?![A-Za-z0-9])/g, '<b>$1</b>');
 
   function render() {
+    applyI18n(root); // 先刷静态文案，动态内容在下面覆盖
     const lesson = engine.lesson;
     const stage = LESSONS[engine.stageIndex];
 
@@ -81,7 +84,7 @@ export function createTutorialUI({ engine, root }) {
       const done = s.lessons.every(l => engine.progress.has(l.id));
       return `<button class="tut-stage${i === engine.stageIndex ? ' active' : ''}"
         data-act="stage" data-i="${i}">
-        <span class="dot${done ? ' done' : ''}"></span>阶段${s.id} ${s.title}
+        <span class="dot${done ? ' done' : ''}"></span>${t('ui.stageNav', { id: s.id, title: t(`stage.${s.id}.title`) })}
       </button>`;
     }).join('');
 
@@ -90,14 +93,16 @@ export function createTutorialUI({ engine, root }) {
       const done = engine.progress.has(l.id);
       return `<button class="tut-lesson${i === engine.lessonIndex ? ' active' : ''}"
         data-act="lesson" data-i="${i}">
-        <span class="dot${done ? ' done' : ''}"></span>${l.title}
+        <span class="dot${done ? ' done' : ''}"></span>${t(`lesson.${l.id}.title`)}
       </button>`;
     }).join('');
 
-    els.sysline.textContent =
-      `SYS:READY // STAGE ${stage.id} · ${stage.title} // LESSON ${lesson.id}`;
-    els.goal.innerHTML = hl(stage.goal);
-    els.hint.innerHTML = hl(lesson.hint ?? '');
+    els.sysline.textContent = t('ui.sysline', {
+      id: stage.id, title: t(`stage.${stage.id}.title`), lesson: lesson.id,
+    });
+    els.goal.innerHTML = hl(t(`stage.${stage.id}.goal`));
+    els.hint.innerHTML = hl(t(`lesson.${lesson.id}.hint`));
+    els.tip.innerHTML = t('ui.tip');
 
     // 遮罩开关态
     root.querySelectorAll('[data-act="mask-focus"]').forEach(b =>
@@ -107,8 +112,8 @@ export function createTutorialUI({ engine, root }) {
 
     // 公式步骤条
     if (engine.isGoalMode) {
-      els.steps.innerHTML = '<div class="tut-steps-free">自由拼出白色十字即过关</div>';
-      els.keyhint.innerHTML = hl('转动任意面拼十字：白棱送到顶面、白色朝上，侧面颜色对齐中心块');
+      els.steps.innerHTML = `<div class="tut-steps-free">${t('ui.freeGoalSteps')}</div>`;
+      els.keyhint.innerHTML = hl(t('ui.freeGoalHint'));
     } else {
       els.steps.innerHTML = engine.tokens.map((t, i) => {
         let cls = 'tut-step pending';
@@ -129,15 +134,17 @@ export function createTutorialUI({ engine, root }) {
     }
 
     // 提示 / 错误信息（通关时由底部横幅展示，不再重复）
+    // 消息带 key 时渲染期查词 —— 切换语言立即跟着变
     const msg = engine.completed ? null : engine.message;
-    els.message.textContent = msg ? msg.text : '';
+    const msgText = msg ? (msg.key ? t(msg.key, msg.vars) : msg.text) : '';
+    els.message.textContent = msgText;
     els.message.className = 'tut-message' + (msg ? ` ${msg.type}` : '');
 
     // 按钮态
     els.demoStepBtn.disabled = !engine.canDemo;
     els.demoAllBtn.disabled = engine.isGoalMode || engine.completed ||
       (!engine.demoing && (engine.errors.length > 0 || !engine.currentToken));
-    els.demoAllBtn.textContent = engine.demoing ? '停止演示' : '自动演示';
+    els.demoAllBtn.textContent = engine.demoing ? t('ui.demoStop') : t('ui.demoAll');
     els.undoBtn.disabled = engine.userHistory.length === 0 || engine.demoing || engine.completed;
     els.undoBtn.classList.toggle('warn', engine.errors.length > 0);
 

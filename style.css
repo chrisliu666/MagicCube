@@ -332,6 +332,44 @@ html, body {
   color: #fff;
 }
 
+/* ── 语言选择（HUD 战术风，与教学侧栏同语言） ── */
+#lang-select {
+  appearance: none;
+  -webkit-appearance: none;
+  margin-left: 6px;
+  padding: 6px 30px 6px 12px;
+  border: 1px solid rgba(77, 126, 168, 0.5);
+  background:
+    #161d28
+    url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%238fa5c2'/%3E%3C/svg%3E")
+    no-repeat right 10px center;
+  color: #c9d4e3;
+  font-family: Rajdhani, 'Noto Sans SC', 'Segoe UI', sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 1.4;
+  cursor: pointer;
+  clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
+  transition: border-color 0.15s, color 0.15s;
+  align-self: center;
+}
+
+#lang-select:hover {
+  border-color: rgba(255, 180, 84, 0.6);
+  color: #ffcf8a;
+}
+
+#lang-select:focus {
+  outline: none;
+  border-color: rgba(255, 180, 84, 0.8);
+}
+
+#lang-select option {
+  background: #161d28;
+  color: #c9d4e3;
+}
+
 /* ─── 教学侧栏 · HUD 战术控制台主题 ─── */
 #tutorial-sidebar {
   display: none;

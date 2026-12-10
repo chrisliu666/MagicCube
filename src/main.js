@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RubiksCube } from './cube.js';
 import { solve as solveCube } from './solver/lbl.js';
+import { t, setLocale, getLocale, applyI18n } from './i18n.js';
 import { TutorialEngine } from './tutorial/engine.js';
 import { createTutorialUI } from './tutorial/ui.js';
 
@@ -215,7 +216,7 @@ animate();
 function updateUI() {
   moveCountEl.textContent = cube.moveCount;
   const isAnimating = cube.isAnimating;
-  statusEl.textContent = isAnimating ? '动画中…' : '就绪';
+  statusEl.textContent = isAnimating ? t('ui.animating') : t('ui.ready');
   statusEl.className = isAnimating ? 'status-animating' : 'status-ready';
 }
 
@@ -246,6 +247,19 @@ createTutorialUI({
   engine,
   root: document.getElementById('tutorial-sidebar'),
 });
+
+/* ─── 语言切换（简体 / 繁體 / English） ─── */
+const langSelect = document.getElementById('lang-select');
+if (langSelect) {
+  langSelect.value = getLocale();
+  applyI18n();
+  langSelect.addEventListener('change', () => {
+    setLocale(langSelect.value);
+    applyI18n();
+    updateUI();
+    engine._changed('locale'); // 教学侧栏跟着重绘
+  });
+}
 
 let mode = 'free'; // 'free' | 'tutorial'
 document.body.dataset.mode = mode;
@@ -384,18 +398,18 @@ async function onSolve() {
     if (!solution) {
       // 正常不会走到这里；兜底用历史逆序
       await cube.solve();
-      flashStatus('求解失败，已按历史还原');
+      flashStatus(t('ui.solveFail'));
       return;
     }
     if (solution.length === 0) {
-      flashStatus('已经是复原状态');
+      flashStatus(t('ui.alreadySolved'));
       return;
     }
     await Promise.all(
       solution.map(m => cube.doMove(m.face, m.dir, { source: 'system', duration: 45 })),
     );
     updateUI();
-    flashStatus(`已求解 · ${solution.length} 步`);
+    flashStatus(t('ui.solveDone', { n: solution.length }));
   } finally {
     _solving = false;
   }
