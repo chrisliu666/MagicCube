@@ -82,9 +82,13 @@ export function createTutorialUI({ engine, root }) {
     // 阶段导航
     els.stages.innerHTML = LESSONS.map((s, i) => {
       const done = s.lessons.every(l => engine.progress.has(l.id));
+      const full = t('ui.stageNav', { id: s.id, title: t(`stage.${s.id}.title`) });
       return `<button class="tut-stage${i === engine.stageIndex ? ' active' : ''}"
-        data-act="stage" data-i="${i}">
-        <span class="dot${done ? ' done' : ''}"></span>${t('ui.stageNav', { id: s.id, title: t(`stage.${s.id}.title`) })}
+        data-act="stage" data-i="${i}" title="${full}">
+        <span class="tut-stage-text">
+          <i><span class="dot${done ? ' done' : ''}"></span>${t('ui.stageNo', { id: s.id })}</i>
+          <em>${t(`stage.${s.id}.title`)}</em>
+        </span>
       </button>`;
     }).join('');
 
