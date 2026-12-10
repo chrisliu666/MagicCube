@@ -357,6 +357,11 @@ body[data-mode="tutorial"] #tutorial-sidebar {
   display: flex;
 }
 
+/* 侧栏纵向 flex 的子项一律不许被压扁：内容多高框就多高，超出改滚动 */
+#tutorial-sidebar > * {
+  flex-shrink: 0;
+}
+
 body[data-mode="tutorial"] #canvas-container {
   right: 430px;
 }
