@@ -434,8 +434,9 @@ body[data-mode="tutorial"] #btn-reset-view:hover {
   transform: none;
 }
 
-/* 切角（机甲面板） */
-#tutorial-sidebar .tut-goal,
+/* 切角（机甲面板）。
+   注意 .tut-goal 不在此列：它的 ◤ OBJECTIVE 角标悬在框线上方（top:-7px），
+   一旦 clip-path 会把角标连同文字拦腰裁掉。 */
 #tutorial-sidebar .tut-step,
 #tutorial-sidebar .tut-btn,
 #tutorial-sidebar .tut-win {
@@ -533,11 +534,12 @@ body[data-mode="tutorial"] #btn-reset-view:hover {
 
 .tut-lesson {
   flex: 1;
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
-  padding: 9px 6px;
+  padding: 9px 8px;
   border: 1px solid rgba(77, 126, 168, 0.35);
   background: #161d28;
   color: #8496b0;
@@ -545,10 +547,11 @@ body[data-mode="tutorial"] #btn-reset-view:hover {
   font-weight: 600;
   letter-spacing: 0.08em;
   font-family: inherit;
+  line-height: 1.5;
+  text-align: center;
   cursor: pointer;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
   clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
   transition: 0.15s;
 }
