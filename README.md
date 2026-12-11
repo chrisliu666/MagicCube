@@ -182,4 +182,4 @@ magiccube/
 如果你觉得我的项目对你有帮助，
 欢迎请我喝杯咖啡，支持后续开发。
 
-[❤️ 支持我的开发工作]((https://afdian.com/a/chrisliu666))
+[❤️ 支持我的开发工作](https://afdian.com/a/chrisliu666)
