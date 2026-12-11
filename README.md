@@ -177,6 +177,9 @@ magiccube/
 - [OrbitControls](https://threejs.org/docs/#examples/en/controls/OrbitControls) — 视角控制
 - 原生 ES Modules — 无需构建工具
 
-## 许可
+## ☕ 支持独立开发
 
-MIT
+如果你觉得我的项目对你有帮助，
+欢迎请我喝杯咖啡，支持后续开发。
+
+[❤️ 支持我的开发工作]((https://afdian.com/a/chrisliu666))
