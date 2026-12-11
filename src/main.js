@@ -248,6 +248,14 @@ createTutorialUI({
   root: document.getElementById('tutorial-sidebar'),
 });
 
+/* 录制/自动化钩子：tools/make_lesson_video.py 程序化驱动用 */
+window.__magiccube = {
+  cube,
+  engine,
+  setMode: (m) => setMode(m),
+  resetView: () => resetView(),
+};
+
 /* ─── 语言切换（简体 / 繁體 / English） ─── */
 const langSelect = document.getElementById('lang-select');
 if (langSelect) {
@@ -294,8 +302,6 @@ document.getElementById('btn-mode-free').addEventListener('click', () => setMode
 document.getElementById('btn-mode-tutorial').addEventListener('click', () => setMode('tutorial'));
 
 // 控制台自检/调试入口
-window.__magiccube = { cube, engine };
-
 /* ─── 按键绑定：大写 = 记法顺时针（同名按钮），小写 = 逆时针 ─── */
 const FACE_KEYS = {
   'r': { face: 'R', dir: -1 },

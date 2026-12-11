@@ -31,7 +31,30 @@ magiccube/
         ├── engine.js    # 教学状态机（步进校验 / 撤销 / 演示）
         ├── ui.js        # 教学侧栏 UI
         └── verify.js    # 公式自检脚本
+└── tools/
+    └── make_lesson_video.py  # 教学视频流水线（TTS 配音 + Playwright 录屏 + ffmpeg 合成）
 ```
+
+## 教学视频流水线（tools/make_lesson_video.py）
+
+端到端产出「录屏 + AI 配音 + 字幕」成片：
+
+```bash
+python tools/make_lesson_video.py 1B        # 中文（输出 out/video/1B_*.mp4）
+python tools/make_lesson_video.py 1B en     # 英文
+```
+
+- **配音后端优先级**：`MIMO_API_KEY`（小米 MiMo，读项目根 `.env`，中文音色「冰糖」/ 英文「Mia」）
+  > `AZURE_SPEECH_KEY`（Azure S0） > edge-tts（仅测试）。MiMo 无逐词时间戳，用
+  > 「标点切句 + 字数比例 + silencedetect 停顿吸附」估算词级时刻。
+- **动作同步**：脚本每段带 `events`（cue 词 + act step/view），动作压在解说词发音时刻；
+  `view: peek/home` 驱动 `cube.rotateView` 换手式转视角（如「看白棱」翻到底层）。
+- **录制**：Playwright 连续录像，`window.__magiccube` 钩子（main.js）驱动
+  `setMode/setLesson/demoStep/rotateView`；CDN 的 three.js 拦截为本地 node_modules。
+- **合成**：按配音时长切段拼接，字幕烧录（libass 384×288 脚本坐标系：字号 13/12、
+  MarginV=60、MarginR=170，勿直接套 720p 像素值）。
+- **运行前提**：本地 `python -m http.server 8123`、`playwright install chromium`、ffmpeg。
+  产出物在 `out/video/`（已 gitignore）。
 
 ## 核心架构
 
